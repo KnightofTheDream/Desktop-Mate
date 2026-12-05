@@ -24,9 +24,12 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - **Modelos VRM**: clic derecho sobre el personaje abre un menú con tres opciones:
   - **Escala (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic.
   - **Cargar personaje...**: abre el explorador para elegir tu modelo `.vrm`
-    (VRoid, VRM 0.x). Se renderiza a sprite con skinning correcto por skin,
-    z-buffer (sin partes superpuestas), colores de textura y sombreado; se
-    recuerda en la configuración y se autocarga al arrancar.
+    (VRoid, VRM 0.x). Se construye un armazón humanoide a partir del esqueleto
+    del modelo (`VRM.humanoid.humanBones`) y se dibuja un maniquí por piezas:
+    cabeza, torso, brazos, piernas, manos y pies, cada uno con su color. Si el
+    modelo no trae esqueleto humanoide, se cae al render de malla con skinning
+    por skin y z-buffer. Se recuerda en la configuración y se autocarga al
+    arrancar.
   - **Mascota azul (inicio)**: vuelve al personaje redondo azul y a la escala
     inicial, y borra el modelo guardado.
 - `R` reinicia la posición, `ESC` cierra.
@@ -61,6 +64,7 @@ main.py               Ventana, eventos, bucle principal
 mate/world.py         Mundo físico (Pymunk): gravedad, suelo y paredes
 mate/pet.py           La mascota: cuerpo físico, sprite y dibujo
 mate/vrm.py           Carga y render de modelos VRM (glTF binario)
+mate/armature.py      Armazón humanoide: maniquí por piezas desde el esqueleto
 mate/push.py          Estado de empuje del área contra bordes
 desktop-mate.spec     Configuración de PyInstaller para el .exe
 assets/               Sprites y sonidos (ver assets/README.md)
