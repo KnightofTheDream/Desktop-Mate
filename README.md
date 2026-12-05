@@ -25,13 +25,29 @@ pip install -r requirements.txt
 python main.py
 ```
 
+## Ejecutable (.exe)
+
+El workflow `.github/workflows/build-exe.yml` compila `DesktopMate.exe` en un
+runner de Windows con PyInstaller (spec en `desktop-mate.spec`) en cada push a
+`main`, al crear un tag `v*` (también lo adjunta a la release) o manualmente
+desde la pestaña Actions. Para compilar en local:
+
+```bash
+pip install -r requirements.txt pyinstaller
+pyinstaller desktop-mate.spec
+```
+
+El resultado queda en `dist/DesktopMate.exe`.
+
 ## Estructura
 
 ```
-main.py           Ventana, eventos, bucle principal
-mate/world.py     Mundo físico (Pymunk): gravedad, suelo y paredes
-mate/pet.py       La mascota: cuerpo físico, sprite y dibujo
-assets/           Sprites y sonidos (ver assets/README.md)
+main.py               Ventana, eventos, bucle principal
+mate/world.py         Mundo físico (Pymunk): gravedad, suelo y paredes
+mate/pet.py           La mascota: cuerpo físico, sprite y dibujo
+desktop-mate.spec     Configuración de PyInstaller para el .exe
+assets/               Sprites y sonidos (ver assets/README.md)
+releases/             .exe compilado por CI
 ```
 
 ## Materiales que faltan (pendientes)
