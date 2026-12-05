@@ -21,10 +21,14 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - Personaje provisional dibujado por código (con squash & stretch según
   velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
   `assets/sprites/idle.png`, se usa ese sprite automáticamente.
-- **Modelos VRM**: clic derecho sobre el personaje abre un selector para cargar
-  tu propio modelo `.vrm` (VRoid, VRM 0.x/1.0). El modelo se renderiza a sprite
-  (skinning en pose de reposo, colores de textura, sombreado plano) y se recuerda
-  en la configuración para cargarlo automáticamente al arrancar.
+- **Modelos VRM**: clic derecho sobre el personaje abre un menú con tres opciones:
+  - **Escala (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic.
+  - **Cargar personaje...**: abre el explorador para elegir tu modelo `.vrm`
+    (VRoid, VRM 0.x). Se renderiza a sprite con skinning correcto por skin,
+    z-buffer (sin partes superpuestas), colores de textura y sombreado; se
+    recuerda en la configuración y se autocarga al arrancar.
+  - **Mascota azul (inicio)**: vuelve al personaje redondo azul y a la escala
+    inicial, y borra el modelo guardado.
 - `R` reinicia la posición, `ESC` cierra.
 
 ## Requisitos

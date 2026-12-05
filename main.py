@@ -25,6 +25,11 @@ FIXED_DT = 1.0 / FPS
 BORDER_COLOR = (255, 255, 255)
 BORDER_WIDTH = 4
 
+MENU_OPTIONS = ["Escala (rueda)", "Cargar personaje...", "Mascota azul (inicio)"]
+OPTION_HEIGHT = 30
+MENU_WIDTH = 200
+MENU_PAD = 4
+
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
 SM_CXVIRTUALSCREEN = 78
@@ -147,6 +152,53 @@ class WindowMover:
         return got
 
 
+def cursor_screen_pos(mover):
+    pos = global_cursor_pos()
+    if pos is not None:
+        return pos
+    wx, wy = mover.get_pos()
+    mx, my = pygame.mouse.get_pos()
+    return wx + mx, wy + my
+
+
+def menu_size():
+    return (MENU_WIDTH, MENU_PAD * 2 + OPTION_HEIGHT * len(MENU_OPTIONS))
+
+
+def menu_rect(pos):
+    w, h = menu_size()
+    x = min(max(MENU_PAD, pos[0]), WINDOW_SIZE[0] - w - MENU_PAD)
+    y = min(max(MENU_PAD, pos[1]), WINDOW_SIZE[1] - h - MENU_PAD)
+    return pygame.Rect(x, y, w, h)
+
+
+def option_at(rect, pos):
+    if not rect.collidepoint(pos):
+        return -1
+    idx = (pos[1] - rect.y - MENU_PAD) // OPTION_HEIGHT
+    if 0 <= idx < len(MENU_OPTIONS):
+        return int(idx)
+    return -1
+
+
+def draw_menu(screen, font, rect, hovered):
+    surf = pygame.Surface(rect.size, pygame.SRCALPHA)
+    surf.fill((30, 41, 59, 238))
+    pygame.draw.rect(surf, (148, 163, 184), surf.get_rect(), 1, border_radius=6)
+    for i, option in enumerate(MENU_OPTIONS):
+        row = pygame.Rect(
+            MENU_PAD,
+            MENU_PAD + i * OPTION_HEIGHT,
+            MENU_WIDTH - MENU_PAD * 2,
+            OPTION_HEIGHT - 2,
+        )
+        if i == hovered:
+            pygame.draw.rect(surf, (59, 130, 246), row, border_radius=4)
+        text = font.render(option, True, (255, 255, 255))
+        surf.blit(text, (row.x + 8, row.y + (row.height - text.get_height()) // 2))
+    screen.blit(surf, rect.topleft)
+
+
 def pick_vrm_file():
     try:
         import tkinter as tk
@@ -170,25 +222,37 @@ def pick_vrm_file():
         return None
 
 
-def load_model(pet, push, path):
+def load_model(pet, push, path, scale=None):
     try:
         elapsed, tris = pet.load_vrm(path)
+        if scale:
+            pet.set_scale(scale)
         push.radius = pet.radius
-        config.save({"model": path})
-        dbg.log(f"modelo cargado: {path} ({tris} tris, {elapsed:.1f}s)")
+        cfg = config.load()
+        cfg["model"] = path
+        cfg["scale"] = pet.radius
+        config.save(cfg)
+        dbg.log(f"modelo cargado: {path} ({tris} tris, {elapsed:.1f}s, escala={pet.radius:.0f})")
         return True
     except Exception as exc:
         dbg.log(f"error cargando modelo {path}: {exc!r}")
         return False
 
 
-def cursor_screen_pos(mover):
-    pos = global_cursor_pos()
-    if pos is not None:
-        return pos
-    wx, wy = mover.get_pos()
-    mx, my = pygame.mouse.get_pos()
-    return wx + mx, wy + my
+def run_menu_option(pet, push, idx):
+    if idx == 0:
+        return "scale"
+    if idx == 1:
+        path = pick_vrm_file()
+        if path:
+            load_model(pet, push, path)
+        return None
+    if idx == 2:
+        pet.reset_to_placeholder()
+        push.radius = pet.radius
+        config.save({"model": None, "scale": None})
+        dbg.log("reset a mascota azul")
+    return None
 
 
 def main():
@@ -199,19 +263,24 @@ def main():
     pygame.display.set_caption("Desktop Mate")
     apply_window_effects()
     clock = pygame.time.Clock()
+    font = pygame.font.Font(None, 24)
 
     world = World(WINDOW_SIZE)
     pet = Pet(world, (WINDOW_SIZE[0] // 2, 80), WINDOW_SIZE)
     mover = WindowMover()
     push = PushController(Pet.radius, WINDOW_SIZE)
 
-    saved_model = config.load().get("model")
+    cfg = config.load()
+    saved_model = cfg.get("model")
     if saved_model and os.path.exists(saved_model):
-        load_model(pet, push, saved_model)
+        load_model(pet, push, saved_model, cfg.get("scale"))
 
     dragging = False
     pushing = False
     frame = 0
+    menu_open = None
+    menu_hover = -1
+    scale_mode = False
 
     running = True
     while running:
@@ -221,58 +290,102 @@ def main():
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running = False
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
-                pet.body.position = (WINDOW_SIZE[0] // 2, 80)
-                pet.body.velocity = (0, 0)
-                pet.body.angular_velocity = 0
+                if menu_open is not None:
+                    menu_open = None
+                elif scale_mode:
+                    scale_mode = False
+                else:
+                    running = False
+            elif event.type == pygame.MOUSEMOTION and menu_open is not None:
+                menu_hover = option_at(menu_open, event.pos)
+            elif event.type == pygame.MOUSEWHEEL and scale_mode:
+                if event.y:
+                    pet.set_scale(pet.radius + event.y * 3)
+                    push.radius = pet.radius
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if world.pet_at(pygame.mouse.get_pos()) is pet.shape:
+                if scale_mode:
+                    cfg = config.load()
+                    cfg["scale"] = pet.radius
+                    config.save(cfg)
+                    scale_mode = False
+                    dbg.log(f"escala fijada: {pet.radius:.0f}")
+                elif menu_open is not None:
+                    idx = option_at(menu_open, event.pos)
+                    menu_open = None
+                    menu_hover = -1
+                    if idx >= 0 and run_menu_option(pet, push, idx) == "scale":
+                        scale_mode = True
+                elif world.pet_at(pygame.mouse.get_pos()) is pet.shape:
                     dragging = True
                     pet.grab()
                     dbg.log(f"grab en {pygame.mouse.get_pos()}")
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
-                if world.pet_at(pygame.mouse.get_pos()) is pet.shape:
-                    path = pick_vrm_file()
-                    if path:
-                        load_model(pet, push, path)
+                if scale_mode:
+                    cfg = config.load()
+                    cfg["scale"] = pet.radius
+                    config.save(cfg)
+                    scale_mode = False
+                elif world.pet_at(pygame.mouse.get_pos()) is pet.shape:
+                    if dragging:
+                        dragging = False
+                        pet.release()
+                    menu_open = menu_rect(event.pos)
+                    menu_hover = -1
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 dragging = False
                 pet.release()
 
-        wx, wy = mover.get_pos()
-        cursor = cursor_screen_pos(mover)
-        target = (cursor[0] - wx, cursor[1] - wy)
-        result = push.update(
-            dragging,
-            pet.contact_edge(),
-            pet.edge_being_pushed(target),
-            cursor,
-            (wx, wy),
-        )
-        if result["pushing"] and not pushing:
-            dbg.log(f"push inicio: edge={result['edge']} cursor={cursor} win=({wx:.0f},{wy:.0f})")
-        if pushing and not result["pushing"]:
-            dbg.log("push fin")
+        if menu_open is None and not scale_mode:
+            wx, wy = mover.get_pos()
+            cursor = cursor_screen_pos(mover)
+            target = (cursor[0] - wx, cursor[1] - wy)
+            result = push.update(
+                dragging,
+                pet.contact_edge(),
+                pet.edge_being_pushed(target),
+                cursor,
+                (wx, wy),
+            )
+            if result["pushing"] and not pushing:
+                dbg.log(f"push inicio: edge={result['edge']} cursor={cursor} win=({wx:.0f},{wy:.0f})")
+            if pushing and not result["pushing"]:
+                dbg.log("push fin")
+            if result["window_move"] is not None:
+                mover.move(*result["window_move"])
+            if result["drag_target"] is not None:
+                pet.drag_to(result["drag_target"])
+            if pushing and frame % 45 == 0:
+                dbg.log(
+                    f"push activo: cursor=({cursor[0]:.0f},{cursor[1]:.0f}) "
+                    f"win=({wx:.0f},{wy:.0f}) target=({target[0]:.0f},{target[1]:.0f})"
+                )
+        else:
+            pet.push_edge = None
+            result = {"pushing": False, "edge": None, "window_move": None, "drag_target": None}
         pushing = result["pushing"]
         pet.push_edge = result["edge"]
-        if result["window_move"] is not None:
-            mover.move(*result["window_move"])
-        if result["drag_target"] is not None:
-            pet.drag_to(result["drag_target"])
-        if pushing and frame % 45 == 0:
-            dbg.log(
-                f"push activo: cursor=({cursor[0]:.0f},{cursor[1]:.0f}) "
-                f"win=({wx:.0f},{wy:.0f}) target=({target[0]:.0f},{target[1]:.0f})"
-            )
         pet.update(dt)
         world.step(min(dt, FIXED_DT * 3))
 
         screen.fill(KEY_COLOR)
         pet.draw(screen)
-        if pushing:
+        if result["pushing"]:
             w, h = WINDOW_SIZE
             pygame.draw.rect(screen, BORDER_COLOR, pygame.Rect(0, 0, w, h), BORDER_WIDTH)
+        if scale_mode:
+            hint = font.render(
+                f"Rueda: escala ({pet.radius:.0f} px)  -  clic: fijar",
+                True,
+                (255, 255, 255),
+            )
+            bar = pygame.Surface(
+                (hint.get_width() + 16, hint.get_height() + 8), pygame.SRCALPHA
+            )
+            bar.fill((30, 41, 59, 230))
+            bar.blit(hint, (8, 4))
+            screen.blit(bar, ((WINDOW_SIZE[0] - bar.get_width()) // 2, WINDOW_SIZE[1] - 40))
+        if menu_open is not None:
+            draw_menu(screen, font, menu_open, menu_hover)
         pygame.display.flip()
 
     pygame.quit()

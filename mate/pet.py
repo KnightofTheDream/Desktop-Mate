@@ -30,6 +30,7 @@ class Pet:
         world.space.add(self.body, self.shape)
         self.window_size = window_size
         self.sprite = self._load_sprite()
+        self.hires_sprite = None
         self.grabbed = False
         self.blink_timer = 2.5
         self.push_edge = None
@@ -47,12 +48,26 @@ class Pet:
     def load_vrm(self, path):
         from mate.vrm import load_vrm_sprite
 
-        sprite, elapsed, tris = load_vrm_sprite(path, size=int(self.vrm_radius * 4))
-        self.sprite = sprite
-        self.radius = self.vrm_radius
+        sprite, elapsed, tris = load_vrm_sprite(path, size=184)
+        self.hires_sprite = sprite
+        self.set_scale(self.vrm_radius)
+        return elapsed, tris
+
+    def set_scale(self, radius):
+        radius = float(max(20.0, min(90.0, radius)))
+        self.radius = radius
+        self.shape.unsafe_set_radius(radius)
+        self.body.moment = pymunk.moment_for_circle(self.mass, 0, radius)
+        if self.hires_sprite is not None:
+            d = int(round(radius * 2))
+            self.sprite = pygame.transform.smoothscale(self.hires_sprite, (d, d))
+
+    def reset_to_placeholder(self):
+        self.sprite = None
+        self.hires_sprite = None
+        self.radius = 34.0
         self.shape.unsafe_set_radius(self.radius)
         self.body.moment = pymunk.moment_for_circle(self.mass, 0, self.radius)
-        return elapsed, tris
 
     def grab(self):
         self.grabbed = True

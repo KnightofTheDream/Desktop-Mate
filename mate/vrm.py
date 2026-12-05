@@ -129,15 +129,16 @@ def extract_vrm_mesh(path):
     gltf = _open_gltf(path)
     global_mats = _global_matrices(gltf)
     textures = _load_textures(gltf)
-    has_skins = bool(gltf.skins)
-    ibms = None
-    if has_skins and gltf.skins[0].inverseBindMatrices is not None:
-        raw = _accessor_data(gltf, gltf.skins[0].inverseBindMatrices)
-        ibms = raw.reshape(-1, 4, 4).transpose(0, 2, 1).astype(np.float64)
+    skin_ibms = {}
+    for si, skin in enumerate(gltf.skins):
+        if skin.inverseBindMatrices is not None:
+            raw = _accessor_data(gltf, skin.inverseBindMatrices)
+            skin_ibms[si] = raw.reshape(-1, 4, 4).transpose(0, 2, 1).astype(np.float64)
 
     all_pos = []
     all_tris = []
     all_colors = []
+    all_cullable = []
     vertex_offset = 0
 
     for node_index, node in enumerate(gltf.nodes):
@@ -145,10 +146,12 @@ def extract_vrm_mesh(path):
             continue
         mesh = gltf.meshes[node.mesh]
         joint_mats = None
-        if has_skins and node.skin is not None:
-            joints = gltf.skins[node.skin].joints
-            if ibms is not None and len(joints) == len(ibms):
-                joint_mats = np.stack([global_mats[j] for j in joints]) @ ibms
+        skin_ibm = None
+        if node.skin is not None and node.skin in skin_ibms:
+            skin = gltf.skins[node.skin]
+            skin_ibm = skin_ibms[node.skin]
+            if len(skin.joints) == len(skin_ibm):
+                joint_mats = np.stack([global_mats[j] for j in skin.joints]) @ skin_ibm
         for prim in mesh.primitives:
             attrs = prim.attributes
             pos = _accessor_data(gltf, attrs.POSITION).astype(np.float64)
@@ -166,7 +169,7 @@ def extract_vrm_mesh(path):
                     if not active.any():
                         continue
                     sel = jidx[active][:, j]
-                    local = np.einsum("pij,pj->pi", ibms[sel], pos_h[active])[:, :3]
+                    local = np.einsum("pij,pj->pi", skin_ibm[sel], pos_h[active])[:, :3]
                     world = np.einsum(
                         "pij,pj->pi",
                         joint_mats[sel],
@@ -197,15 +200,19 @@ def extract_vrm_mesh(path):
             all_pos.append(pos)
             all_tris.append(tris)
             all_colors.append(tri_colors)
+            all_cullable.append(
+                np.full(len(tris), not (material and material.doubleSided), dtype=bool)
+            )
             vertex_offset += len(pos)
 
     positions = np.vstack(all_pos)
     triangles = np.vstack(all_tris)
     tri_colors = np.vstack(all_colors)
-    return positions, triangles, tri_colors
+    cullable = np.concatenate(all_cullable)
+    return positions, triangles, tri_colors, cullable
 
 
-def render_sprite(positions, triangles, tri_colors, size=256, padding=6):
+def render_sprite(positions, triangles, tri_colors, cullable, size=256, padding=6):
     v0 = positions[triangles[:, 0]]
     v1 = positions[triangles[:, 1]]
     v2 = positions[triangles[:, 2]]
@@ -214,6 +221,8 @@ def render_sprite(positions, triangles, tri_colors, size=256, padding=6):
     lengths[lengths == 0] = 1.0
     normals /= lengths[:, None]
 
+    ss = 2
+    canvas = size * ss
     mn = positions.min(axis=0)
     mx = positions.max(axis=0)
     span = max(mx[0] - mn[0], mx[1] - mn[1]) or 1.0
@@ -223,35 +232,69 @@ def render_sprite(positions, triangles, tri_colors, size=256, padding=6):
 
     n = len(triangles)
     pts = np.zeros((n, 3, 2))
+    zs = np.zeros((n, 3))
     for k in range(3):
         p = positions[triangles[:, k]]
-        pts[:, k, 0] = (p[:, 0] - cx) * scale + size / 2
-        pts[:, k, 1] = size / 2 - (p[:, 1] - cy) * scale
+        pts[:, k, 0] = ((p[:, 0] - cx) * scale + size / 2) * ss
+        pts[:, k, 1] = (size / 2 - (p[:, 1] - cy) * scale) * ss
+        zs[:, k] = p[:, 2]
 
-    depth = (v0[:, 2] + v1[:, 2] + v2[:, 2]) / 3
-    order = np.argsort(depth)[::-1]
-
-    light = np.array([0.25, 0.35, -0.9])
+    light = np.array([0.2, 0.3, -0.9])
     light /= np.linalg.norm(light)
     facing = np.clip(normals @ light, 0.0, 1.0)
     shade = 0.55 + 0.45 * facing
     final = np.clip(tri_colors * shade[:, None], 0, 255).astype(np.uint8)
 
-    ss = 2
-    surface = pygame.Surface((size * ss, size * ss), pygame.SRCALPHA)
-    for i in order:
-        tri = pts[i] * ss
-        width = tri[:, 0].max() - tri[:, 0].min()
-        height = tri[:, 1].max() - tri[:, 1].min()
-        if width < 0.4 and height < 0.4:
+    front = normals[:, 2] < 0.0
+    keep = front | ~cullable
+    zbuf = np.full((canvas, canvas), np.inf)
+    color_buf = np.zeros((canvas, canvas, 4), dtype=np.uint8)
+
+    xs0 = np.clip(np.floor(pts[:, :, 0].min(axis=1)).astype(np.int64), 0, canvas - 1)
+    xs1 = np.clip(np.ceil(pts[:, :, 0].max(axis=1)).astype(np.int64), 0, canvas - 1)
+    ys0 = np.clip(np.floor(pts[:, :, 1].min(axis=1)).astype(np.int64), 0, canvas - 1)
+    ys1 = np.clip(np.ceil(pts[:, :, 1].max(axis=1)).astype(np.int64), 0, canvas - 1)
+
+    for i in np.nonzero(keep)[0]:
+        x0, y0 = pts[i, 0]
+        x1, y1 = pts[i, 1]
+        x2, y2 = pts[i, 2]
+        area = (y1 - y2) * (x0 - x2) + (x2 - x0) * (y0 - y2)
+        if abs(area) < 1e-9:
             continue
-        color = (int(final[i][0]), int(final[i][1]), int(final[i][2]))
-        pygame.draw.polygon(surface, color, [tuple(p) for p in tri])
+        xa, xb = xs0[i], xs1[i] + 1
+        ya, yb = ys0[i], ys1[i] + 1
+        if xb - xa < 1 or yb - ya < 1:
+            continue
+        gx, gy = np.meshgrid(
+            np.arange(xa, xb, dtype=np.float64) + 0.5,
+            np.arange(ya, yb, dtype=np.float64) + 0.5,
+        )
+        w0 = ((y1 - y2) * (gx - x2) + (x2 - x0) * (gy - y2)) / area
+        w1 = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / area
+        w2 = 1.0 - w0 - w1
+        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+        if not inside.any():
+            continue
+        z = w0 * zs[i, 0] + w1 * zs[i, 1] + w2 * zs[i, 2]
+        sub_z = zbuf[ya:yb, xa:xb]
+        sub_c = color_buf[ya:yb, xa:xb]
+        closer = inside & (z < sub_z)
+        if not closer.any():
+            continue
+        sub_z[closer] = z[closer]
+        sub_c[closer, 0] = final[i][0]
+        sub_c[closer, 1] = final[i][1]
+        sub_c[closer, 2] = final[i][2]
+        sub_c[closer, 3] = 255
+
+    data = color_buf.tobytes()
+    surface = pygame.image.frombuffer(data, (canvas, canvas), "RGBA")
     return pygame.transform.smoothscale(surface, (size, size))
 
 
 def load_vrm_sprite(path, size=184):
     started = time.time()
-    positions, triangles, tri_colors = extract_vrm_mesh(path)
-    sprite = render_sprite(positions, triangles, tri_colors, size=size)
+    positions, triangles, tri_colors, cullable = extract_vrm_mesh(path)
+    sprite = render_sprite(positions, triangles, tri_colors, cullable, size=size)
     return sprite, time.time() - started, len(triangles)
