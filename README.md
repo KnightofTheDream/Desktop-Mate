@@ -11,6 +11,12 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
   momento de inercia, gravedad, rebote (`elasticity`) y fricción contra el suelo.
 - Arrastrar con el mouse: la mascota sigue el puntero con velocidad real, así que
   al soltarla sale lanzada con la inercia del movimiento.
+- Aplastamiento contra bordes: si la arrastras hasta un borde se aplasta contra él
+  (squash en el eje del impacto).
+- Mover el área: si sigues empujando contra un borde, el área completa se desplaza
+  por la pantalla para reposicionarla; mientras se mueve, sus bordes se pintan de
+  blanco para ver dónde la estás definiendo. Al soltar, el área queda en su nueva
+  posición.
 - Personaje provisional dibujado por código (con squash & stretch según
   velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
   `assets/sprites/idle.png`, se usa ese sprite automáticamente.

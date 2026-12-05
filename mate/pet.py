@@ -11,21 +11,26 @@ HIGHLIGHT = (191, 219, 254)
 EYE_COLOR = (15, 23, 42)
 GRAB_COLOR = (250, 204, 21)
 
+EDGE_CONTACT_MARGIN = 4.0
+PUSH_MARGIN = 14.0
+
 
 class Pet:
     radius = 34.0
     mass = 1.2
 
-    def __init__(self, world, pos):
+    def __init__(self, world, pos, window_size):
         self.body = pymunk.Body(self.mass, pymunk.moment_for_circle(self.mass, 0, self.radius))
         self.body.position = pos
         self.shape = pymunk.Circle(self.body, self.radius)
         self.shape.elasticity = 0.45
         self.shape.friction = 0.6
         world.space.add(self.body, self.shape)
+        self.window_size = window_size
         self.sprite = self._load_sprite()
         self.grabbed = False
         self.blink_timer = 2.5
+        self.push_edge = None
 
     def _load_sprite(self):
         if not os.path.exists(SPRITE_PATH):
@@ -43,6 +48,39 @@ class Pet:
 
     def release(self):
         self.grabbed = False
+        self.push_edge = None
+
+    def edge_being_pushed(self, target):
+        if not self.grabbed:
+            return None
+        pos = self.body.position
+        r = self.radius
+        w, h = self.window_size
+        if pos.x <= r + EDGE_CONTACT_MARGIN and target[0] < r - PUSH_MARGIN:
+            return "left"
+        if pos.x >= w - r - EDGE_CONTACT_MARGIN and target[0] > w - r + PUSH_MARGIN:
+            return "right"
+        if pos.y >= h - r - EDGE_CONTACT_MARGIN and target[1] > h - r + PUSH_MARGIN:
+            return "bottom"
+        if pos.y <= r + EDGE_CONTACT_MARGIN and target[1] < r - PUSH_MARGIN:
+            return "top"
+        return None
+
+    def clamp_drag_target(self, target):
+        r = self.radius
+        w, h = self.window_size
+        edge = self.push_edge
+        x = max(r, min(w - r, target[0]))
+        y = max(r, min(h - r, target[1]))
+        if edge == "left":
+            x = r
+        elif edge == "right":
+            x = w - r
+        elif edge == "top":
+            y = r
+        elif edge == "bottom":
+            y = h - r
+        return (x, y)
 
     def drag_to(self, target):
         pos = self.body.position
@@ -65,15 +103,40 @@ class Pet:
             return
         self._draw_placeholder(surface, pos)
 
+    def _press_amount(self):
+        if self.push_edge is None:
+            return 0.0
+        pos = self.body.position
+        r = self.radius
+        w, h = self.window_size
+        if self.push_edge == "left":
+            depth = 1.0 - max(0.0, pos.x - r) / 8.0
+        elif self.push_edge == "right":
+            depth = 1.0 - max(0.0, w - r - pos.x) / 8.0
+        elif self.push_edge == "top":
+            depth = 1.0 - max(0.0, pos.y - r) / 8.0
+        else:
+            depth = 1.0 - max(0.0, h - r - pos.y) / 8.0
+        return max(0.0, min(1.0, depth))
+
     def _draw_placeholder(self, surface, pos):
         cx, cy = int(pos.x), int(pos.y)
         r = int(self.radius)
         vel = self.body.velocity
         speed = min(abs(vel.length) / 900.0, 0.18)
-        squash = 1.0 + speed
-        stretch = 1.0 - speed
-        width = max(2, int(r * 2 * squash))
-        height = max(2, int(r * 2 * stretch))
+        press = self._press_amount() * 0.45
+
+        width = 2 * r * (1 + speed)
+        height = 2 * r * (1 - speed)
+        if self.push_edge in ("left", "right"):
+            width *= 1 - press
+            height *= 1 + press * 0.6
+        elif self.push_edge in ("top", "bottom"):
+            height *= 1 - press
+            width *= 1 + press * 0.6
+
+        width = max(2, int(width))
+        height = max(2, int(height))
         body_rect = pygame.Rect(0, 0, width, height)
         body_rect.center = (cx, cy)
         color = GRAB_COLOR if self.grabbed else BODY_COLOR
