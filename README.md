@@ -1,0 +1,50 @@
+# Desktop Mate
+
+Mascota de escritorio (desktop pet) con físicas realistas: gravedad, rebotes,
+fricción, y arrastre con el mouse para lanzarla por la pantalla.
+
+## Estado actual (código base)
+
+- Ventana sin bordes, siempre visible encima de todo (Windows) y con fondo
+  transparente por color key (magenta).
+- Física real con [Pymunk](https://www.pymunk.org/): cuerpo circular con masa,
+  momento de inercia, gravedad, rebote (`elasticity`) y fricción contra el suelo.
+- Arrastrar con el mouse: la mascota sigue el puntero con velocidad real, así que
+  al soltarla sale lanzada con la inercia del movimiento.
+- Personaje provisional dibujado por código (con squash & stretch según
+  velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
+  `assets/sprites/idle.png`, se usa ese sprite automáticamente.
+- `R` reinicia la posición, `ESC` cierra.
+
+## Requisitos
+
+- Python 3.10+
+
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
+## Estructura
+
+```
+main.py           Ventana, eventos, bucle principal
+mate/world.py     Mundo físico (Pymunk): gravedad, suelo y paredes
+mate/pet.py       La mascota: cuerpo físico, sprite y dibujo
+assets/           Sprites y sonidos (ver assets/README.md)
+```
+
+## Materiales que faltan (pendientes)
+
+1. **Sprites del personaje** — `assets/sprites/idle.png` (el resto de poses:
+   caminar, agarrado, cayendo). Sin esto se ve el muñeco provisional.
+2. **Sonidos** — `assets/sounds/land.wav`, `grab.wav`, `throw.wav`.
+3. **Soporte macOS/Linux** — la transparencia y "always on top" solo está
+   implementada para Windows; falta el equivalente por plataforma.
+4. **Animaciones y estados** — máquina de estados (idle/caminar/caer/arrastre)
+   conectada a la velocidad del cuerpo físico.
+5. **Sonido de impacto** — conectar la colisión de Pymunk (`post_solve`) con el
+   volumen según fuerza del golpe.
+6. **Ícono y empaquetado** — ícono `.ico`, y ejecutable con PyInstaller.
+7. **Comportamientos autónomos** — que camine solo, se aburra, o interactiones
+   con bordes de pantalla reales (cruzar entre monitores).
