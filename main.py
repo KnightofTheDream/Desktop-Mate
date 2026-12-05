@@ -7,6 +7,7 @@ import warnings
 import pygame
 
 from mate import config, dbg
+from mate.bubble import ReminderScheduler
 from mate.pet import Pet
 from mate.push import PushController
 from mate.world import World
@@ -219,6 +220,7 @@ def main():
     pet = Pet(world, (WINDOW_SIZE[0] // 2, 80), WINDOW_SIZE)
     mover = WindowMover()
     push = PushController(Pet.radius, WINDOW_SIZE)
+    reminders = ReminderScheduler(font)
 
     cfg = config.load()
     saved_scale = cfg.get("scale")
@@ -317,9 +319,11 @@ def main():
         pet.push_edge = result["edge"]
         pet.update(dt)
         world.step(min(dt, FIXED_DT * 3))
+        reminders.update(dt, bool(dragging or pushing or scale_mode or menu_open is not None))
 
         screen.fill(KEY_COLOR)
         pet.draw(screen)
+        reminders.draw(screen, pet)
         if result["pushing"]:
             w, h = WINDOW_SIZE
             pygame.draw.rect(screen, BORDER_COLOR, pygame.Rect(0, 0, w, h), BORDER_WIDTH)

@@ -24,6 +24,10 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - **Escala**: clic derecho sobre el personaje abre un menú con **Escala
   (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic (se
   recuerda en la configuración).
+- **Recordatorios**: de vez en cuando la mascota saca un bocadillo con mensajes
+  de cuidado personal (beber agua, descansar la vista, estirar, postura).
+  El primero aparece al cabo de 1-2 minutos y luego repite cada 7-13 minutos;
+  nunca sale mientras la arrastras, empujas o usas el menú.
 - `ESC` cierra.
 
 ## Requisitos
@@ -56,6 +60,7 @@ main.py               Ventana, eventos, bucle principal
 mate/world.py         Mundo físico (Pymunk): gravedad, suelo y paredes
 mate/pet.py           La mascota: cuerpo físico, sprite y dibujo
 mate/push.py          Estado de empuje del área contra bordes
+mate/bubble.py        Bocadillos de recordatorios con programador de frecuencia
 desktop-mate.spec     Configuración de PyInstaller para el .exe
 assets/               Sprites y sonidos (ver assets/README.md)
 releases/             .exe compilado por CI
