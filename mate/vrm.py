@@ -81,54 +81,55 @@ def _global_matrices(gltf):
     return matrices
 
 
-def _load_textures(gltf):
-    textures = {}
-    for i, image in enumerate(gltf.images):
+def _load_images(gltf):
+    images = []
+    for image in gltf.images:
         try:
             if image.bufferView is not None:
                 bv = gltf.bufferViews[image.bufferView]
                 blob = gltf.binary_blob()
                 data = blob[bv.byteOffset : bv.byteOffset + bv.byteLength]
-                textures[i] = np.asarray(Image.open(io.BytesIO(data)).convert("RGBA"))
+                images.append(np.asarray(Image.open(io.BytesIO(data)).convert("RGBA")))
             elif image.uri and not image.uri.startswith("data:"):
-                textures[i] = np.asarray(Image.open(image.uri).convert("RGBA"))
+                images.append(np.asarray(Image.open(image.uri).convert("RGBA")))
+            else:
+                images.append(None)
         except Exception:
-            continue
-    return textures
+            images.append(None)
+    return images
 
 
-def _material_texture(gltf, textures, material):
+def _material_texture_index(gltf, material):
     if material is None or material.pbrMetallicRoughness is None:
         return None
     pbr = material.pbrMetallicRoughness
-    if pbr.baseColorTexture is None or not textures:
+    if pbr.baseColorTexture is None:
         return None
     tex = gltf.textures[pbr.baseColorTexture.index]
-    source = tex.source if tex.source is not None else 0
-    return textures.get(source)
+    return tex.source if tex.source is not None else 0
 
 
 def _material_base_color(gltf, material):
+    alpha = 1.0
     if material is None or material.pbrMetallicRoughness is None:
-        return np.array([200, 200, 200], dtype=np.float64)
+        return np.array([200.0, 200.0, 200.0]), alpha
     factor = material.pbrMetallicRoughness.baseColorFactor
     if not factor:
-        return np.array([200, 200, 200], dtype=np.float64)
-    return np.array([factor[0], factor[1], factor[2]]) * 255.0
-
-
-def _sample_uv(image, u, v):
-    h, w = image.shape[:2]
-    x = int(np.clip(u * w, 0, w - 1))
-    y = int(np.clip((1.0 - v) * h, 0, h - 1))
-    px = image[y, x]
-    return px[:3].astype(np.float64)
+        return np.array([200.0, 200.0, 200.0]), alpha
+    if len(factor) == 4:
+        alpha = float(factor[3])
+    return np.array([factor[0], factor[1], factor[2]]) * 255.0, alpha
 
 
 def extract_vrm_mesh(path):
     gltf = _open_gltf(path)
     global_mats = _global_matrices(gltf)
-    textures = _load_textures(gltf)
+    images = _load_images(gltf)
+    textures = []
+    for tex in gltf.textures:
+        src = tex.source if tex.source is not None else 0
+        textures.append(images[src] if src < len(images) else None)
+
     skin_ibms = {}
     for si, skin in enumerate(gltf.skins):
         if skin.inverseBindMatrices is not None:
@@ -137,8 +138,11 @@ def extract_vrm_mesh(path):
 
     all_pos = []
     all_tris = []
-    all_colors = []
-    all_cullable = []
+    all_base = []
+    all_decal = []
+    all_mask = []
+    all_tex = []
+    all_uv = []
     vertex_offset = 0
 
     for node_index, node in enumerate(gltf.nodes):
@@ -146,7 +150,6 @@ def extract_vrm_mesh(path):
             continue
         mesh = gltf.meshes[node.mesh]
         joint_mats = None
-        skin_ibm = None
         if node.skin is not None and node.skin in skin_ibms:
             skin = gltf.skins[node.skin]
             skin_ibm = skin_ibms[node.skin]
@@ -169,12 +172,7 @@ def extract_vrm_mesh(path):
                     if not active.any():
                         continue
                     sel = jidx[active][:, j]
-                    local = np.einsum("pij,pj->pi", skin_ibm[sel], pos_h[active])[:, :3]
-                    world = np.einsum(
-                        "pij,pj->pi",
-                        joint_mats[sel],
-                        np.hstack([local, np.ones((len(local), 1))]),
-                    )[:, :3]
+                    world = np.einsum("pij,pj->pi", joint_mats[sel], pos_h[active])[:, :3]
                     skinned[active] = world * wj[active, None]
                 pos = skinned
             else:
@@ -182,37 +180,54 @@ def extract_vrm_mesh(path):
 
             indices = _accessor_data(gltf, prim.indices).astype(np.int64).ravel()
             tris = indices.reshape(-1, 3) + vertex_offset
+            local_tris = tris - vertex_offset
 
             material = gltf.materials[prim.material] if prim.material is not None else None
-            tex = _material_texture(gltf, textures, material)
-            base = _material_base_color(gltf, material)
-            if tex is not None and attrs.TEXCOORD_0 is not None:
-                uvs = _accessor_data(gltf, attrs.TEXCOORD_0).astype(np.float64)
-                centroid_uv = uvs[tris - vertex_offset].mean(axis=1)
-                tri_colors = np.zeros((len(tris), 3), dtype=np.float64)
-                for t in range(len(tris)):
-                    tri_colors[t] = _sample_uv(tex, centroid_uv[t][0], centroid_uv[t][1])
-                dark = tri_colors.sum(axis=1) < 6
-                tri_colors[dark] = base
+            mode = getattr(material, "alphaMode", "OPAQUE") if material else "OPAQUE"
+            base, base_a = _material_base_color(gltf, material)
+            if material is not None and material.pbrMetallicRoughness is not None:
+                pbr = material.pbrMetallicRoughness
+                if pbr.baseColorTexture is not None:
+                    tex = gltf.textures[pbr.baseColorTexture.index]
+                    src = tex.source if tex.source is not None else 0
+                    img = textures[src] if src < len(textures) else None
+                else:
+                    img = None
             else:
-                tri_colors = np.tile(base, (len(tris), 1))
+                img = None
+
+            if img is not None and attrs.TEXCOORD_0 is not None:
+                uvs = _accessor_data(gltf, attrs.TEXCOORD_0).astype(np.float64)
+                tid = next(i for i, t in enumerate(textures) if t is img)
+                all_tex.append(np.full(len(tris), tid, dtype=np.int64))
+                all_uv.append(uvs[local_tris])
+            else:
+                all_tex.append(np.full(len(tris), -1, dtype=np.int64))
+                all_uv.append(np.zeros((len(tris), 3, 2)))
 
             all_pos.append(pos)
             all_tris.append(tris)
-            all_colors.append(tri_colors)
-            all_cullable.append(
-                np.full(len(tris), not (material and material.doubleSided), dtype=bool)
-            )
+            all_base.append(np.tile(base * base_a, (len(tris), 1)))
+            all_decal.append(np.full(len(tris), mode == "BLEND", dtype=bool))
+            all_mask.append(np.full(len(tris), mode == "MASK", dtype=bool))
             vertex_offset += len(pos)
 
-    positions = np.vstack(all_pos)
-    triangles = np.vstack(all_tris)
-    tri_colors = np.vstack(all_colors)
-    cullable = np.concatenate(all_cullable)
-    return positions, triangles, tri_colors, cullable
+    return (
+        np.vstack(all_pos),
+        np.vstack(all_tris),
+        np.vstack(all_base),
+        np.concatenate(all_decal),
+        np.concatenate(all_mask),
+        np.concatenate(all_tex),
+        np.concatenate(all_uv),
+        textures,
+    )
 
 
-def render_sprite(positions, triangles, tri_colors, cullable, size=256, padding=6):
+def render_sprite(
+    positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv,
+    textures, size=256, padding=6,
+):
     v0 = positions[triangles[:, 0]]
     v1 = positions[triangles[:, 1]]
     v2 = positions[triangles[:, 2]]
@@ -242,11 +257,12 @@ def render_sprite(positions, triangles, tri_colors, cullable, size=256, padding=
     light = np.array([0.2, 0.3, -0.9])
     light /= np.linalg.norm(light)
     facing = np.clip(normals @ light, 0.0, 1.0)
-    shade = 0.55 + 0.45 * facing
-    final = np.clip(tri_colors * shade[:, None], 0, 255).astype(np.uint8)
+    shade = 0.65 + 0.35 * facing
+    shade[tri_decal] = 1.0
 
-    front = normals[:, 2] < 0.0
-    keep = front | ~cullable
+    zbias = 0.02 * span
+    solid_ids = np.nonzero(~tri_decal)[0]
+    decal_ids = np.nonzero(tri_decal)[0]
     zbuf = np.full((canvas, canvas), np.inf)
     color_buf = np.zeros((canvas, canvas, 4), dtype=np.uint8)
 
@@ -255,38 +271,82 @@ def render_sprite(positions, triangles, tri_colors, cullable, size=256, padding=
     ys0 = np.clip(np.floor(pts[:, :, 1].min(axis=1)).astype(np.int64), 0, canvas - 1)
     ys1 = np.clip(np.ceil(pts[:, :, 1].max(axis=1)).astype(np.int64), 0, canvas - 1)
 
-    for i in np.nonzero(keep)[0]:
-        x0, y0 = pts[i, 0]
-        x1, y1 = pts[i, 1]
-        x2, y2 = pts[i, 2]
-        area = (y1 - y2) * (x0 - x2) + (x2 - x0) * (y0 - y2)
-        if abs(area) < 1e-9:
-            continue
-        xa, xb = xs0[i], xs1[i] + 1
-        ya, yb = ys0[i], ys1[i] + 1
-        if xb - xa < 1 or yb - ya < 1:
-            continue
-        gx, gy = np.meshgrid(
-            np.arange(xa, xb, dtype=np.float64) + 0.5,
-            np.arange(ya, yb, dtype=np.float64) + 0.5,
-        )
-        w0 = ((y1 - y2) * (gx - x2) + (x2 - x0) * (gy - y2)) / area
-        w1 = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / area
-        w2 = 1.0 - w0 - w1
-        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
-        if not inside.any():
-            continue
-        z = w0 * zs[i, 0] + w1 * zs[i, 1] + w2 * zs[i, 2]
-        sub_z = zbuf[ya:yb, xa:xb]
-        sub_c = color_buf[ya:yb, xa:xb]
-        closer = inside & (z < sub_z)
-        if not closer.any():
-            continue
-        sub_z[closer] = z[closer]
-        sub_c[closer, 0] = final[i][0]
-        sub_c[closer, 1] = final[i][1]
-        sub_c[closer, 2] = final[i][2]
-        sub_c[closer, 3] = 255
+    def fill(ids, decal_pass):
+        for i in ids:
+            x0, y0 = pts[i, 0]
+            x1, y1 = pts[i, 1]
+            x2, y2 = pts[i, 2]
+            area = (y1 - y2) * (x0 - x2) + (x2 - x0) * (y0 - y2)
+            if abs(area) < 1e-9:
+                continue
+            xa, xb = xs0[i], xs1[i] + 1
+            ya, yb = ys0[i], ys1[i] + 1
+            if xb - xa < 1 or yb - ya < 1:
+                continue
+            gx, gy = np.meshgrid(
+                np.arange(xa, xb, dtype=np.float64) + 0.5,
+                np.arange(ya, yb, dtype=np.float64) + 0.5,
+            )
+            w0 = ((y1 - y2) * (gx - x2) + (x2 - x0) * (gy - y2)) / area
+            w1 = ((y2 - y0) * (gx - x2) + (x0 - x2) * (gy - y2)) / area
+            w2 = 1.0 - w0 - w1
+            inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+            if not inside.any():
+                continue
+            z = w0 * zs[i, 0] + w1 * zs[i, 1] + w2 * zs[i, 2]
+            sub_z = zbuf[ya:yb, xa:xb]
+            sub_c = color_buf[ya:yb, xa:xb]
+            if decal_pass:
+                closer = inside & (z <= sub_z + zbias)
+            else:
+                closer = inside & (z < sub_z)
+            if not closer.any():
+                continue
+            tid = tri_tex[i]
+            if tid >= 0:
+                img = textures[tid]
+                ih, iw = img.shape[:2]
+                uv = (
+                    w0[..., None] * tri_uv[i, 0]
+                    + w1[..., None] * tri_uv[i, 1]
+                    + w2[..., None] * tri_uv[i, 2]
+                )
+                px = np.clip((uv[..., 0] * iw).astype(np.int64), 0, iw - 1)
+                py = np.clip((uv[..., 1] * ih).astype(np.int64), 0, ih - 1)
+                texel = img[py, px].astype(np.float64)
+                rgb = texel[..., :3] * shade[i]
+                a = texel[..., 3] / 255.0
+                if decal_pass:
+                    write = closer & (a > 0.03)
+                elif tri_mask[i]:
+                    write = closer & (a >= 0.5)
+                else:
+                    write = closer
+                if not write.any():
+                    continue
+                if decal_pass:
+                    prev = sub_c[write, :3].astype(np.float64)
+                    aw = a[write][:, None]
+                    blended = rgb[write] * aw + prev * (1.0 - aw)
+                    sub_c[write, :3] = np.clip(blended, 0, 255).astype(np.uint8)
+                    sub_c[write, 3] = 255
+                else:
+                    sub_c[write, 0] = np.clip(rgb[..., 0][write], 0, 255).astype(np.uint8)
+                    sub_c[write, 1] = np.clip(rgb[..., 1][write], 0, 255).astype(np.uint8)
+                    sub_c[write, 2] = np.clip(rgb[..., 2][write], 0, 255).astype(np.uint8)
+                    sub_c[write, 3] = 255
+                    sub_z[write] = z[write]
+            else:
+                col = np.clip(tri_base[i] * shade[i], 0, 255).astype(np.uint8)
+                sub_c[closer, 0] = col[0]
+                sub_c[closer, 1] = col[1]
+                sub_c[closer, 2] = col[2]
+                sub_c[closer, 3] = 255
+                if not decal_pass:
+                    sub_z[closer] = z[closer]
+
+    fill(solid_ids, decal_pass=False)
+    fill(decal_ids, decal_pass=True)
 
     data = color_buf.tobytes()
     surface = pygame.image.frombuffer(data, (canvas, canvas), "RGBA")
@@ -295,6 +355,11 @@ def render_sprite(positions, triangles, tri_colors, cullable, size=256, padding=
 
 def load_vrm_sprite(path, size=184):
     started = time.time()
-    positions, triangles, tri_colors, cullable = extract_vrm_mesh(path)
-    sprite = render_sprite(positions, triangles, tri_colors, cullable, size=size)
+    positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv, textures = (
+        extract_vrm_mesh(path)
+    )
+    sprite = render_sprite(
+        positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv,
+        textures, size=size,
+    )
     return sprite, time.time() - started, len(triangles)

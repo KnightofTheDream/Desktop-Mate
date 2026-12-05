@@ -24,11 +24,12 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - **Modelos VRM**: clic derecho sobre el personaje abre un menú con tres opciones:
   - **Escala (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic.
   - **Cargar personaje...**: abre el explorador para elegir tu modelo `.vrm`
-    (VRoid, VRM 0.x). Se construye un armazón humanoide a partir del esqueleto
-    del modelo (`VRM.humanoid.humanBones`) y se dibuja un maniquí por piezas:
-    cabeza, torso, brazos, piernas, manos y pies, cada uno con su color. Si el
-    modelo no trae esqueleto humanoide, se cae al render de malla con skinning
-    por skin y z-buffer. Se recuerda en la configuración y se autocarga al
+    (VRoid, VRM 0.x). La malla se posiciona sobre el armazón humanoide del
+    esqueleto (`VRM.humanoid.humanBones`): skinning correcto por skin, textura
+    por píxel con UV de glTF, canal alfa por píxel (cabello y ropa con MASK),
+    capa de decals para rasgos de la cara (ojos, pestañas, boca) y z-buffer.
+    Si el modelo no se puede mallar, se cae a un maniquí por piezas construido
+    desde el esqueleto. Se recuerda en la configuración y se autocarga al
     arrancar.
   - **Mascota azul (inicio)**: vuelve al personaje redondo azul y a la escala
     inicial, y borra el modelo guardado.

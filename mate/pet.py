@@ -49,16 +49,19 @@ class Pet:
         from mate import armature
         from mate.vrm import load_vrm_sprite
 
-        result = armature.load_vrm_mannequin(path, size=184)
-        if result is not None:
+        try:
+            sprite, elapsed, tris = load_vrm_sprite(path, size=184)
+            self.hires_sprite = sprite
+            self.set_scale(self.vrm_radius)
+            return elapsed, tris
+        except Exception:
+            result = armature.load_vrm_mannequin(path, size=184)
+            if result is None:
+                raise
             sprite, elapsed, count = result
             self.hires_sprite = sprite
             self.set_scale(self.vrm_radius)
             return elapsed, count
-        sprite, elapsed, tris = load_vrm_sprite(path, size=184)
-        self.hires_sprite = sprite
-        self.set_scale(self.vrm_radius)
-        return elapsed, tris
 
     def set_scale(self, radius):
         radius = float(max(20.0, min(90.0, radius)))
