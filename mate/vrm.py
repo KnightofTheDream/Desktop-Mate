@@ -66,12 +66,15 @@ def _local_matrix(node):
     return t @ r @ s
 
 
-def _global_matrices(gltf):
+def _global_matrices(gltf, local_overrides=None):
     matrices = {}
     scene = gltf.scenes[gltf.scene] if gltf.scene is not None else gltf.scenes[0]
 
     def walk(node_index, parent):
-        m = parent @ _local_matrix(gltf.nodes[node_index])
+        local = _local_matrix(gltf.nodes[node_index])
+        if local_overrides and node_index in local_overrides:
+            local = local_overrides[node_index]
+        m = parent @ local
         matrices[node_index] = m
         for child in gltf.nodes[node_index].children:
             walk(child, m)
@@ -121,9 +124,9 @@ def _material_base_color(gltf, material):
     return np.array([factor[0], factor[1], factor[2]]) * 255.0, alpha
 
 
-def extract_vrm_mesh(path):
+def extract_vrm_mesh(path, local_overrides=None):
     gltf = _open_gltf(path)
-    global_mats = _global_matrices(gltf)
+    global_mats = _global_matrices(gltf, local_overrides)
     images = _load_images(gltf)
     textures = []
     for tex in gltf.textures:
@@ -353,10 +356,10 @@ def render_sprite(
     return pygame.transform.smoothscale(surface, (size, size))
 
 
-def load_vrm_sprite(path, size=184):
+def load_vrm_sprite(path, size=184, local_overrides=None):
     started = time.time()
     positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv, textures = (
-        extract_vrm_mesh(path)
+        extract_vrm_mesh(path, local_overrides)
     )
     sprite = render_sprite(
         positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv,

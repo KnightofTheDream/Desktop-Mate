@@ -3,7 +3,7 @@ import time
 import numpy as np
 import pygame
 
-from mate.vrm import _global_matrices, _open_gltf
+from mate.vrm import _global_matrices, _local_matrix, _open_gltf
 
 TORSO_COLOR = (59, 130, 246)
 ARM_COLOR = (96, 165, 250)
@@ -20,6 +20,60 @@ LEG_CHAINS = [
     ["hips", "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes"],
     ["hips", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"],
 ]
+
+
+def humanoid_mapping(gltf):
+    vrm_ext = (gltf.extensions or {}).get("VRM")
+    mapping = {}
+    if vrm_ext:
+        for entry in vrm_ext.get("humanoid", {}).get("humanBones", []):
+            bone = entry.get("bone")
+            node = entry.get("node")
+            if bone and node is not None:
+                mapping[bone] = node
+    return mapping or None
+
+
+def arm_pose_overrides(gltf, angle_deg=55.0):
+    mapping = humanoid_mapping(gltf)
+    if not mapping or "hips" not in mapping:
+        return None
+    parents = {}
+    scene = gltf.scenes[gltf.scene] if gltf.scene is not None else gltf.scenes[0]
+
+    def walk(node_index, parent):
+        parents[node_index] = parent
+        for child in gltf.nodes[node_index].children:
+            walk(child, node_index)
+
+    for root in scene.nodes:
+        walk(root, None)
+    gm = _global_matrices(gltf)
+    overrides = {}
+    for side in ("left", "right"):
+        upper = mapping.get(f"{side}UpperArm")
+        lower = mapping.get(f"{side}LowerArm")
+        if upper is None or lower is None or upper not in gm or lower not in gm:
+            continue
+        if parents.get(upper) is None:
+            continue
+        s = gm[upper][:3, 3]
+        e = gm[lower][:3, 3]
+        d = e - s
+        if abs(d[0]) < 1e-6 and abs(d[1]) < 1e-6:
+            continue
+        delta = -np.sign(d[0]) * np.radians(angle_deg)
+        c, sn = np.cos(delta), np.sin(delta)
+        rz = np.array(
+            [[c, -sn, 0.0, 0.0], [sn, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+        )
+        t = np.eye(4)
+        t[:3, 3] = s
+        ti = np.eye(4)
+        ti[:3, 3] = -s
+        g_new = t @ rz @ ti @ gm[upper]
+        overrides[upper] = np.linalg.inv(gm[parents[upper]]) @ g_new
+    return overrides or None
 
 
 def extract_humanoid_bones(path):

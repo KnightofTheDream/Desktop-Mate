@@ -50,7 +50,16 @@ class Pet:
         from mate.vrm import load_vrm_sprite
 
         try:
-            sprite, elapsed, tris = load_vrm_sprite(path, size=184)
+            gltf = None
+            overrides = None
+            try:
+                gltf = armature._open_gltf(path)
+                overrides = armature.arm_pose_overrides(gltf)
+            except Exception:
+                overrides = None
+            sprite, elapsed, tris = load_vrm_sprite(
+                path, size=184, local_overrides=overrides
+            )
             self.hires_sprite = sprite
             self.set_scale(self.vrm_radius)
             return elapsed, tris
