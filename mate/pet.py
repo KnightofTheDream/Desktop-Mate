@@ -19,7 +19,6 @@ PUSH_MARGIN = 14.0
 class Pet:
     radius = 34.0
     mass = 1.2
-    vrm_radius = 64.0
 
     def __init__(self, world, pos, window_size):
         self.body = pymunk.Body(self.mass, pymunk.moment_for_circle(self.mass, 0, self.radius))
@@ -29,8 +28,14 @@ class Pet:
         self.shape.friction = 0.6
         world.space.add(self.body, self.shape)
         self.window_size = window_size
-        self.sprite = self._load_sprite()
-        self.hires_sprite = None
+        self.base_image = self._load_sprite()
+        self.sprite = (
+            pygame.transform.smoothscale(
+                self.base_image, (int(self.radius * 2), int(self.radius * 2))
+            )
+            if self.base_image is not None
+            else None
+        )
         self.grabbed = False
         self.blink_timer = 2.5
         self.push_edge = None
@@ -39,54 +44,18 @@ class Pet:
         if not os.path.exists(SPRITE_PATH):
             return None
         try:
-            image = pygame.image.load(SPRITE_PATH).convert_alpha()
+            return pygame.image.load(SPRITE_PATH).convert_alpha()
         except pygame.error:
             return None
-        size = (int(self.radius * 2), int(self.radius * 2))
-        return pygame.transform.smoothscale(image, size)
-
-    def load_vrm(self, path):
-        from mate import armature
-        from mate.vrm import load_vrm_sprite
-
-        try:
-            gltf = None
-            overrides = None
-            try:
-                gltf = armature._open_gltf(path)
-                overrides = armature.arm_pose_overrides(gltf)
-            except Exception:
-                overrides = None
-            sprite, elapsed, tris = load_vrm_sprite(
-                path, size=288, local_overrides=overrides, bust=True
-            )
-            self.hires_sprite = sprite
-            self.set_scale(self.vrm_radius)
-            return elapsed, tris
-        except Exception:
-            result = armature.load_vrm_mannequin(path, size=288)
-            if result is None:
-                raise
-            sprite, elapsed, count = result
-            self.hires_sprite = sprite
-            self.set_scale(self.vrm_radius)
-            return elapsed, count
 
     def set_scale(self, radius):
         radius = float(max(20.0, min(90.0, radius)))
         self.radius = radius
         self.shape.unsafe_set_radius(radius)
         self.body.moment = pymunk.moment_for_circle(self.mass, 0, radius)
-        if self.hires_sprite is not None:
+        if self.base_image is not None:
             d = int(round(radius * 2))
-            self.sprite = pygame.transform.smoothscale(self.hires_sprite, (d, d))
-
-    def reset_to_placeholder(self):
-        self.sprite = None
-        self.hires_sprite = None
-        self.radius = 34.0
-        self.shape.unsafe_set_radius(self.radius)
-        self.body.moment = pymunk.moment_for_circle(self.mass, 0, self.radius)
+            self.sprite = pygame.transform.smoothscale(self.base_image, (d, d))
 
     def grab(self):
         self.grabbed = True

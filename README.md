@@ -21,23 +21,10 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - Personaje provisional dibujado por código (con squash & stretch según
   velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
   `assets/sprites/idle.png`, se usa ese sprite automáticamente.
-- **Modelos VRM**: clic derecho sobre el personaje abre un menú con tres opciones:
-  - **Escala (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic.
-  - **Cargar personaje...**: abre el explorador para elegir tu modelo `.vrm`
-    (VRoid, VRM 0.x). La malla se posiciona sobre el armazón humanoide del
-    esqueleto (`VRM.humanoid.humanBones`): skinning correcto por skin, textura
-    por píxel con UV de glTF, canal alfa por píxel (cabello y ropa con MASK),
-    capa de decals para rasgos de la cara (ojos, pestañas, boca) y z-buffer.
-    El armazón además posa los brazos hacia abajo (pose natural en vez de la
-    T-pose de reposo) y encuadra el sprite en medio cuerpo (cabeza, cara y
-    hombros), con los ojos dibujados sobre el flequillo para que la cara se
-    vea a cualquier tamaño.
-    Si el modelo no se puede mallar, se cae a un maniquí por piezas construido
-    desde el esqueleto. Se recuerda en la configuración y se autocarga al
-    arrancar.
-  - **Mascota azul (inicio)**: vuelve al personaje redondo azul y a la escala
-    inicial, y borra el modelo guardado.
-- `R` reinicia la posición, `ESC` cierra.
+- **Escala**: clic derecho sobre el personaje abre un menú con **Escala
+  (rueda)**: ajusta el tamaño con la rueda del ratón y fíjalo con un clic (se
+  recuerda en la configuración).
+- `ESC` cierra.
 
 ## Requisitos
 
@@ -68,8 +55,6 @@ El resultado queda en `dist/DesktopMate.exe`.
 main.py               Ventana, eventos, bucle principal
 mate/world.py         Mundo físico (Pymunk): gravedad, suelo y paredes
 mate/pet.py           La mascota: cuerpo físico, sprite y dibujo
-mate/vrm.py           Carga y render de modelos VRM (glTF binario)
-mate/armature.py      Armazón humanoide: maniquí por piezas desde el esqueleto
 mate/push.py          Estado de empuje del área contra bordes
 desktop-mate.spec     Configuración de PyInstaller para el .exe
 assets/               Sprites y sonidos (ver assets/README.md)

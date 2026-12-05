@@ -25,7 +25,7 @@ FIXED_DT = 1.0 / FPS
 BORDER_COLOR = (255, 255, 255)
 BORDER_WIDTH = 4
 
-MENU_OPTIONS = ["Escala (rueda)", "Cargar personaje...", "Mascota azul (inicio)"]
+MENU_OPTIONS = ["Escala (rueda)"]
 OPTION_HEIGHT = 30
 MENU_WIDTH = 200
 MENU_PAD = 4
@@ -199,59 +199,9 @@ def draw_menu(screen, font, rect, hovered):
     screen.blit(surf, rect.topleft)
 
 
-def pick_vrm_file():
-    try:
-        import tkinter as tk
-        from tkinter import filedialog
-
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        path = filedialog.askopenfilename(
-            title="Cargar modelo VRM",
-            filetypes=[
-                ("Modelo VRM", "*.vrm"),
-                ("glTF binario", "*.glb"),
-                ("Todos", "*.*"),
-            ],
-        )
-        root.destroy()
-        return path or None
-    except Exception as exc:
-        dbg.log(f"dialogo de archivo fallo: {exc!r}")
-        return None
-
-
-def load_model(pet, push, path, scale=None):
-    try:
-        elapsed, tris = pet.load_vrm(path)
-        if scale:
-            pet.set_scale(scale)
-        push.radius = pet.radius
-        cfg = config.load()
-        cfg["model"] = path
-        cfg["scale"] = pet.radius
-        config.save(cfg)
-        dbg.log(f"modelo cargado: {path} ({tris} tris, {elapsed:.1f}s, escala={pet.radius:.0f})")
-        return True
-    except Exception as exc:
-        dbg.log(f"error cargando modelo {path}: {exc!r}")
-        return False
-
-
 def run_menu_option(pet, push, idx):
     if idx == 0:
         return "scale"
-    if idx == 1:
-        path = pick_vrm_file()
-        if path:
-            load_model(pet, push, path)
-        return None
-    if idx == 2:
-        pet.reset_to_placeholder()
-        push.radius = pet.radius
-        config.save({"model": None, "scale": None})
-        dbg.log("reset a mascota azul")
     return None
 
 
@@ -271,9 +221,10 @@ def main():
     push = PushController(Pet.radius, WINDOW_SIZE)
 
     cfg = config.load()
-    saved_model = cfg.get("model")
-    if saved_model and os.path.exists(saved_model):
-        load_model(pet, push, saved_model, cfg.get("scale"))
+    saved_scale = cfg.get("scale")
+    if saved_scale:
+        pet.set_scale(saved_scale)
+        push.radius = pet.radius
 
     dragging = False
     pushing = False
