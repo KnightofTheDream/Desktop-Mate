@@ -19,6 +19,7 @@ PUSH_MARGIN = 14.0
 class Pet:
     radius = 34.0
     mass = 1.2
+    vrm_radius = 46.0
 
     def __init__(self, world, pos, window_size):
         self.body = pymunk.Body(self.mass, pymunk.moment_for_circle(self.mass, 0, self.radius))
@@ -42,6 +43,16 @@ class Pet:
             return None
         size = (int(self.radius * 2), int(self.radius * 2))
         return pygame.transform.smoothscale(image, size)
+
+    def load_vrm(self, path):
+        from mate.vrm import load_vrm_sprite
+
+        sprite, elapsed, tris = load_vrm_sprite(path, size=int(self.vrm_radius * 4))
+        self.sprite = sprite
+        self.radius = self.vrm_radius
+        self.shape.unsafe_set_radius(self.radius)
+        self.body.moment = pymunk.moment_for_circle(self.mass, 0, self.radius)
+        return elapsed, tris
 
     def grab(self):
         self.grabbed = True

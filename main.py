@@ -6,7 +6,7 @@ import warnings
 
 import pygame
 
-from mate import dbg
+from mate import config, dbg
 from mate.pet import Pet
 from mate.push import PushController
 from mate.world import World
@@ -147,6 +147,41 @@ class WindowMover:
         return got
 
 
+def pick_vrm_file():
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askopenfilename(
+            title="Cargar modelo VRM",
+            filetypes=[
+                ("Modelo VRM", "*.vrm"),
+                ("glTF binario", "*.glb"),
+                ("Todos", "*.*"),
+            ],
+        )
+        root.destroy()
+        return path or None
+    except Exception as exc:
+        dbg.log(f"dialogo de archivo fallo: {exc!r}")
+        return None
+
+
+def load_model(pet, push, path):
+    try:
+        elapsed, tris = pet.load_vrm(path)
+        push.radius = pet.radius
+        config.save({"model": path})
+        dbg.log(f"modelo cargado: {path} ({tris} tris, {elapsed:.1f}s)")
+        return True
+    except Exception as exc:
+        dbg.log(f"error cargando modelo {path}: {exc!r}")
+        return False
+
+
 def cursor_screen_pos(mover):
     pos = global_cursor_pos()
     if pos is not None:
@@ -169,6 +204,11 @@ def main():
     pet = Pet(world, (WINDOW_SIZE[0] // 2, 80), WINDOW_SIZE)
     mover = WindowMover()
     push = PushController(Pet.radius, WINDOW_SIZE)
+
+    saved_model = config.load().get("model")
+    if saved_model and os.path.exists(saved_model):
+        load_model(pet, push, saved_model)
+
     dragging = False
     pushing = False
     frame = 0
@@ -191,6 +231,11 @@ def main():
                     dragging = True
                     pet.grab()
                     dbg.log(f"grab en {pygame.mouse.get_pos()}")
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+                if world.pet_at(pygame.mouse.get_pos()) is pet.shape:
+                    path = pick_vrm_file()
+                    if path:
+                        load_model(pet, push, path)
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 dragging = False
                 pet.release()

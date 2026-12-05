@@ -21,6 +21,10 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
 - Personaje provisional dibujado por código (con squash & stretch según
   velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
   `assets/sprites/idle.png`, se usa ese sprite automáticamente.
+- **Modelos VRM**: clic derecho sobre el personaje abre un selector para cargar
+  tu propio modelo `.vrm` (VRoid, VRM 0.x/1.0). El modelo se renderiza a sprite
+  (skinning en pose de reposo, colores de textura, sombreado plano) y se recuerda
+  en la configuración para cargarlo automáticamente al arrancar.
 - `R` reinicia la posición, `ESC` cierra.
 
 ## Requisitos
@@ -52,6 +56,8 @@ El resultado queda en `dist/DesktopMate.exe`.
 main.py               Ventana, eventos, bucle principal
 mate/world.py         Mundo físico (Pymunk): gravedad, suelo y paredes
 mate/pet.py           La mascota: cuerpo físico, sprite y dibujo
+mate/vrm.py           Carga y render de modelos VRM (glTF binario)
+mate/push.py          Estado de empuje del área contra bordes
 desktop-mate.spec     Configuración de PyInstaller para el .exe
 assets/               Sprites y sonidos (ver assets/README.md)
 releases/             .exe compilado por CI
