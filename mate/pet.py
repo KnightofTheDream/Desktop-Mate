@@ -12,6 +12,7 @@ EYE_COLOR = (15, 23, 42)
 GRAB_COLOR = (250, 204, 21)
 
 EDGE_CONTACT_MARGIN = 4.0
+RENDER_CONTACT_MARGIN = 8.0
 PUSH_MARGIN = 14.0
 
 
@@ -50,6 +51,22 @@ class Pet:
         self.grabbed = False
         self.push_edge = None
 
+    def contact_edge(self):
+        if not self.grabbed:
+            return None
+        pos = self.body.position
+        r = self.radius
+        w, h = self.window_size
+        if pos.x <= r + RENDER_CONTACT_MARGIN:
+            return "left"
+        if pos.x >= w - r - RENDER_CONTACT_MARGIN:
+            return "right"
+        if pos.y >= h - r - RENDER_CONTACT_MARGIN:
+            return "bottom"
+        if pos.y <= r + RENDER_CONTACT_MARGIN:
+            return "top"
+        return None
+
     def edge_being_pushed(self, target):
         if not self.grabbed:
             return None
@@ -65,22 +82,6 @@ class Pet:
         if pos.y <= r + EDGE_CONTACT_MARGIN and target[1] < r - PUSH_MARGIN:
             return "top"
         return None
-
-    def clamp_drag_target(self, target):
-        r = self.radius
-        w, h = self.window_size
-        edge = self.push_edge
-        x = max(r, min(w - r, target[0]))
-        y = max(r, min(h - r, target[1]))
-        if edge == "left":
-            x = r
-        elif edge == "right":
-            x = w - r
-        elif edge == "top":
-            y = r
-        elif edge == "bottom":
-            y = h - r
-        return (x, y)
 
     def drag_to(self, target):
         pos = self.body.position

@@ -13,10 +13,11 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
   al soltarla sale lanzada con la inercia del movimiento.
 - Aplastamiento contra bordes: si la arrastras hasta un borde se aplasta contra él
   (squash en el eje del impacto).
-- Mover el área: si sigues empujando contra un borde, el área completa se desplaza
-  por la pantalla para reposicionarla; mientras se mueve, sus bordes se pintan de
-  blanco para ver dónde la estás definiendo. Al soltar, el área queda en su nueva
-  posición.
+- Mover el área: si mantienes el empuje contra un borde (más de ~14 px más allá),
+  el área completa sigue a tu cursor por la pantalla para reposicionarla; mientras
+  se mueve, sus bordes se pintan de blanco para ver dónde la estás definiendo.
+  Para soltar del borde sin soltar al personaje, arrastra de vuelta hacia dentro
+  del área; al soltar el clic, el área queda donde la dejaste.
 - Personaje provisional dibujado por código (con squash & stretch según
   velocidad, ojos que siguen el movimiento y parpadeo). Si colocas
   `assets/sprites/idle.png`, se usa ese sprite automáticamente.

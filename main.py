@@ -6,6 +6,7 @@ import sys
 import pygame
 
 from mate.pet import Pet
+from mate.push import PushController
 from mate.world import World
 
 KEY_COLOR = (255, 0, 255)
@@ -50,6 +51,14 @@ def apply_window_effects():
     user32.SetLayeredWindowAttributes(hwnd, key, 0, lwa_colorkey)
 
 
+def global_cursor_pos():
+    if sys.platform == "win32":
+        pt = ctypes.wintypes.POINT()
+        if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+            return float(pt.x), float(pt.y)
+    return None
+
+
 class WindowMover:
     def __init__(self):
         self.win32 = sys.platform == "win32"
@@ -58,31 +67,36 @@ class WindowMover:
             self.hwnd = pygame.display.get_wm_info()["window"]
             rect = ctypes.wintypes.RECT()
             self.user32.GetWindowRect(self.hwnd, ctypes.byref(rect))
-            self.fallback_pos = (rect.left, rect.top)
+            self.fallback_pos = (float(rect.left), float(rect.top))
         else:
-            self.fallback_pos = position_window()
+            self.fallback_pos = tuple(map(float, position_window()))
 
     def get_pos(self):
         if self.win32:
             rect = ctypes.wintypes.RECT()
             if self.user32.GetWindowRect(self.hwnd, ctypes.byref(rect)):
-                return rect.left, rect.top
+                return float(rect.left), float(rect.top)
         return self.fallback_pos
 
     def move(self, x, y):
         sw, sh = screen_size()
         w, h = WINDOW_SIZE
-        x = max(0, min(sw - w, int(x)))
-        y = max(0, min(sh - h, int(y)))
+        x = max(0.0, min(float(sw - w), float(x)))
+        y = max(0.0, min(float(sh - h), float(y)))
         if self.win32:
             self.user32.SetWindowPos(
-                self.hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE
+                self.hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE
             )
         self.fallback_pos = (x, y)
 
 
-def clamp(value, low, high):
-    return max(low, min(high, value))
+def cursor_screen_pos(mover):
+    pos = global_cursor_pos()
+    if pos is not None:
+        return pos
+    wx, wy = mover.get_pos()
+    mx, my = pygame.mouse.get_pos()
+    return wx + mx, wy + my
 
 
 def main():
@@ -96,13 +110,12 @@ def main():
     world = World(WINDOW_SIZE)
     pet = Pet(world, (WINDOW_SIZE[0] // 2, 80), WINDOW_SIZE)
     mover = WindowMover()
+    push = PushController(Pet.radius, WINDOW_SIZE)
     dragging = False
-    pushing = False
 
     running = True
     while running:
         dt = clock.tick(FPS) / 1000.0
-        rel = pygame.mouse.get_rel()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -116,41 +129,33 @@ def main():
                 if world.pet_at(pygame.mouse.get_pos()) is pet.shape:
                     dragging = True
                     pet.grab()
-                    pygame.mouse.get_rel()
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 dragging = False
-                pushing = False
                 pet.release()
 
-        if dragging:
-            target = pygame.mouse.get_pos()
-            if not pushing:
-                edge = pet.edge_being_pushed(target)
-                if edge is not None:
-                    pushing = True
-                    pet.push_edge = edge
-                    pygame.mouse.get_rel()
-            if pushing:
-                dx, dy = rel
-                if dx or dy:
-                    wx, wy = mover.get_pos()
-                    mover.move(wx + dx, wy + dy)
-                pet.push_edge = pet.edge_being_pushed(target) or pet.push_edge
-                pet.drag_to(pet.clamp_drag_target(target))
-            else:
-                pet.drag_to(target)
-        else:
-            pet.push_edge = None
+        wx, wy = mover.get_pos()
+        cursor = cursor_screen_pos(mover)
+        target = (cursor[0] - wx, cursor[1] - wy)
+        result = push.update(
+            dragging,
+            pet.contact_edge(),
+            pet.edge_being_pushed(target),
+            cursor,
+            (wx, wy),
+        )
+        pet.push_edge = result["edge"]
+        if result["window_move"] is not None:
+            mover.move(*result["window_move"])
+        if result["drag_target"] is not None:
+            pet.drag_to(result["drag_target"])
         pet.update(dt)
         world.step(min(dt, FIXED_DT * 3))
 
         screen.fill(KEY_COLOR)
         pet.draw(screen)
-        if pushing:
+        if result["pushing"]:
             w, h = WINDOW_SIZE
-            pygame.draw.rect(
-                screen, BORDER_COLOR, pygame.Rect(0, 0, w, h), BORDER_WIDTH
-            )
+            pygame.draw.rect(screen, BORDER_COLOR, pygame.Rect(0, 0, w, h), BORDER_WIDTH)
         pygame.display.flip()
 
     pygame.quit()
