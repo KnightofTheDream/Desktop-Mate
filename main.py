@@ -2,12 +2,21 @@ import ctypes
 import ctypes.wintypes
 import os
 import sys
+import warnings
 
 import pygame
 
+from mate import dbg
 from mate.pet import Pet
 from mate.push import PushController
 from mate.world import World
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+try:
+    from pygame._sdl2.video import Window as SdlWindow
+except ImportError:
+    SdlWindow = None
 
 KEY_COLOR = (255, 0, 255)
 WINDOW_SIZE = (420, 560)
@@ -16,9 +25,14 @@ FIXED_DT = 1.0 / FPS
 BORDER_COLOR = (255, 255, 255)
 BORDER_WIDTH = 4
 
+SM_XVIRTUALSCREEN = 76
+SM_YVIRTUALSCREEN = 77
+SM_CXVIRTUALSCREEN = 78
+SM_CYVIRTUALSCREEN = 79
 HWND_TOPMOST = -1
 SWP_NOSIZE = 0x0001
 SWP_NOACTIVATE = 0x0010
+MIN_VISIBLE = 80
 
 
 def screen_size():
@@ -56,38 +70,81 @@ def global_cursor_pos():
         pt = ctypes.wintypes.POINT()
         if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
             return float(pt.x), float(pt.y)
+        dbg.log("GetCursorPos fallo")
     return None
 
 
 class WindowMover:
     def __init__(self):
         self.win32 = sys.platform == "win32"
+        self.sdl_window = None
+        if SdlWindow is not None:
+            try:
+                self.sdl_window = SdlWindow.from_display_module()
+            except Exception as exc:
+                dbg.log(f"sdl window no disponible: {exc!r}")
+        self.user32 = ctypes.windll.user32 if self.win32 else None
+        self.hwnd = None
         if self.win32:
-            self.user32 = ctypes.windll.user32
             self.hwnd = pygame.display.get_wm_info()["window"]
-            rect = ctypes.wintypes.RECT()
-            self.user32.GetWindowRect(self.hwnd, ctypes.byref(rect))
-            self.fallback_pos = (float(rect.left), float(rect.top))
-        else:
-            self.fallback_pos = tuple(map(float, position_window()))
+        self.fallback_pos = tuple(map(float, position_window()))
+        dbg.log(
+            f"init: win32={self.win32} sdl={self.sdl_window is not None} "
+            f"pos={self.get_pos()}"
+        )
 
     def get_pos(self):
-        if self.win32:
+        if self.sdl_window is not None:
+            try:
+                x, y = self.sdl_window.position
+                return float(x), float(y)
+            except Exception:
+                pass
+        if self.win32 and self.hwnd is not None:
             rect = ctypes.wintypes.RECT()
             if self.user32.GetWindowRect(self.hwnd, ctypes.byref(rect)):
                 return float(rect.left), float(rect.top)
         return self.fallback_pos
 
-    def move(self, x, y):
-        sw, sh = screen_size()
+    def _win32_move(self, x, y):
+        self.user32.SetWindowPos(
+            self.hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE
+        )
+
+    def _clamp(self, x, y):
         w, h = WINDOW_SIZE
+        if self.win32 and self.user32 is not None:
+            vx = self.user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+            vy = self.user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+            vw = self.user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+            vh = self.user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+            if vw > 0 and vh > 0:
+                x = max(vx - w + MIN_VISIBLE, min(vx + vw - MIN_VISIBLE, x))
+                y = max(vy - h + MIN_VISIBLE, min(vy + vh - MIN_VISIBLE, y))
+                return x, y
+        sw, sh = screen_size()
         x = max(0.0, min(float(sw - w), float(x)))
         y = max(0.0, min(float(sh - h), float(y)))
-        if self.win32:
-            self.user32.SetWindowPos(
-                self.hwnd, HWND_TOPMOST, int(x), int(y), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE
-            )
+        return x, y
+
+    def move(self, x, y):
+        x, y = self._clamp(x, y)
+        if self.sdl_window is not None:
+            try:
+                self.sdl_window.position = (int(x), int(y))
+            except Exception as exc:
+                dbg.log(f"sdl move fallo: {exc!r}")
+                if self.win32:
+                    self._win32_move(x, y)
+        elif self.win32:
+            self._win32_move(x, y)
         self.fallback_pos = (x, y)
+        got = self.get_pos()
+        if abs(got[0] - x) > 2 or abs(got[1] - y) > 2:
+            dbg.log(f"move sin efecto: queria=({x:.0f},{y:.0f}) obtuvo={got}")
+            if self.win32:
+                self._win32_move(x, y)
+        return got
 
 
 def cursor_screen_pos(mover):
@@ -100,6 +157,7 @@ def cursor_screen_pos(mover):
 
 
 def main():
+    dbg.start()
     position_window()
     pygame.init()
     screen = pygame.display.set_mode(WINDOW_SIZE, pygame.NOFRAME)
@@ -112,10 +170,13 @@ def main():
     mover = WindowMover()
     push = PushController(Pet.radius, WINDOW_SIZE)
     dragging = False
+    pushing = False
+    frame = 0
 
     running = True
     while running:
         dt = clock.tick(FPS) / 1000.0
+        frame += 1
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -129,6 +190,7 @@ def main():
                 if world.pet_at(pygame.mouse.get_pos()) is pet.shape:
                     dragging = True
                     pet.grab()
+                    dbg.log(f"grab en {pygame.mouse.get_pos()}")
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 dragging = False
                 pet.release()
@@ -143,17 +205,27 @@ def main():
             cursor,
             (wx, wy),
         )
+        if result["pushing"] and not pushing:
+            dbg.log(f"push inicio: edge={result['edge']} cursor={cursor} win=({wx:.0f},{wy:.0f})")
+        if pushing and not result["pushing"]:
+            dbg.log("push fin")
+        pushing = result["pushing"]
         pet.push_edge = result["edge"]
         if result["window_move"] is not None:
             mover.move(*result["window_move"])
         if result["drag_target"] is not None:
             pet.drag_to(result["drag_target"])
+        if pushing and frame % 45 == 0:
+            dbg.log(
+                f"push activo: cursor=({cursor[0]:.0f},{cursor[1]:.0f}) "
+                f"win=({wx:.0f},{wy:.0f}) target=({target[0]:.0f},{target[1]:.0f})"
+            )
         pet.update(dt)
         world.step(min(dt, FIXED_DT * 3))
 
         screen.fill(KEY_COLOR)
         pet.draw(screen)
-        if result["pushing"]:
+        if pushing:
             w, h = WINDOW_SIZE
             pygame.draw.rect(screen, BORDER_COLOR, pygame.Rect(0, 0, w, h), BORDER_WIDTH)
         pygame.display.flip()
