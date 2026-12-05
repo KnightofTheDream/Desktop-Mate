@@ -102,6 +102,18 @@ def _load_images(gltf):
     return images
 
 
+def humanoid_mapping(gltf):
+    vrm_ext = (gltf.extensions or {}).get("VRM")
+    mapping = {}
+    if vrm_ext:
+        for entry in vrm_ext.get("humanoid", {}).get("humanBones", []):
+            bone = entry.get("bone")
+            node = entry.get("node")
+            if bone and node is not None:
+                mapping[bone] = node
+    return mapping or None
+
+
 def _material_texture_index(gltf, material):
     if material is None or material.pbrMetallicRoughness is None:
         return None
@@ -229,7 +241,7 @@ def extract_vrm_mesh(path, local_overrides=None):
 
 def render_sprite(
     positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv,
-    textures, size=256, padding=6,
+    textures, size=256, padding=6, frame=None,
 ):
     v0 = positions[triangles[:, 0]]
     v1 = positions[triangles[:, 1]]
@@ -241,8 +253,13 @@ def render_sprite(
 
     ss = 2
     canvas = size * ss
-    mn = positions.min(axis=0)
-    mx = positions.max(axis=0)
+    if frame is not None:
+        x0f, x1f, y0f, y1f = frame
+        mn = np.array([x0f, y0f, positions[:, 2].min()])
+        mx = np.array([x1f, y1f, positions[:, 2].max()])
+    else:
+        mn = positions.min(axis=0)
+        mx = positions.max(axis=0)
     span = max(mx[0] - mn[0], mx[1] - mn[1]) or 1.0
     scale = (size - 2 * padding) / span
     cx = (mn[0] + mx[0]) / 2
@@ -263,7 +280,6 @@ def render_sprite(
     shade = 0.65 + 0.35 * facing
     shade[tri_decal] = 1.0
 
-    zbias = 0.02 * span
     solid_ids = np.nonzero(~tri_decal)[0]
     decal_ids = np.nonzero(tri_decal)[0]
     zbuf = np.full((canvas, canvas), np.inf)
@@ -300,7 +316,7 @@ def render_sprite(
             sub_z = zbuf[ya:yb, xa:xb]
             sub_c = color_buf[ya:yb, xa:xb]
             if decal_pass:
-                closer = inside & (z <= sub_z + zbias)
+                closer = inside
             else:
                 closer = inside & (z < sub_z)
             if not closer.any():
@@ -356,13 +372,35 @@ def render_sprite(
     return pygame.transform.smoothscale(surface, (size, size))
 
 
-def load_vrm_sprite(path, size=184, local_overrides=None):
+def _bust_frame(gltf, local_overrides, positions):
+    mapping = humanoid_mapping(gltf)
+    if not mapping or "hips" not in mapping or "head" not in mapping:
+        return None
+    gm = _global_matrices(gltf, local_overrides)
+    hips = gm[mapping["hips"]][1, 3]
+    top = float(positions[:, 1].max())
+    ymin = hips - 0.25 * (top - hips)
+    sel = positions[:, 1] >= ymin
+    xs = positions[sel, 0]
+    return (float(xs.min() - 0.02), float(xs.max() + 0.02), float(ymin), top + 0.02)
+
+
+def load_vrm_sprite(path, size=184, local_overrides=None, bust=False):
     started = time.time()
+    gltf = None
+    if bust:
+        gltf = _open_gltf(path)
     positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv, textures = (
         extract_vrm_mesh(path, local_overrides)
     )
+    frame = None
+    if bust:
+        try:
+            frame = _bust_frame(gltf, local_overrides, positions)
+        except Exception:
+            frame = None
     sprite = render_sprite(
         positions, triangles, tri_base, tri_decal, tri_mask, tri_tex, tri_uv,
-        textures, size=size,
+        textures, size=size, frame=frame,
     )
     return sprite, time.time() - started, len(triangles)

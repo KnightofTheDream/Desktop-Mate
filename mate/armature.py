@@ -3,7 +3,12 @@ import time
 import numpy as np
 import pygame
 
-from mate.vrm import _global_matrices, _local_matrix, _open_gltf
+from mate.vrm import (
+    _global_matrices,
+    _local_matrix,
+    _open_gltf,
+    humanoid_mapping,
+)
 
 TORSO_COLOR = (59, 130, 246)
 ARM_COLOR = (96, 165, 250)
@@ -20,18 +25,6 @@ LEG_CHAINS = [
     ["hips", "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes"],
     ["hips", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"],
 ]
-
-
-def humanoid_mapping(gltf):
-    vrm_ext = (gltf.extensions or {}).get("VRM")
-    mapping = {}
-    if vrm_ext:
-        for entry in vrm_ext.get("humanoid", {}).get("humanBones", []):
-            bone = entry.get("bone")
-            node = entry.get("node")
-            if bone and node is not None:
-                mapping[bone] = node
-    return mapping or None
 
 
 def arm_pose_overrides(gltf, angle_deg=55.0):

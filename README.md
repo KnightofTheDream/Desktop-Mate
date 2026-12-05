@@ -29,7 +29,9 @@ fricción, y arrastre con el mouse para lanzarla por la pantalla.
     por píxel con UV de glTF, canal alfa por píxel (cabello y ropa con MASK),
     capa de decals para rasgos de la cara (ojos, pestañas, boca) y z-buffer.
     El armazón además posa los brazos hacia abajo (pose natural en vez de la
-    T-pose de reposo), así el cuerpo llena el sprite.
+    T-pose de reposo) y encuadra el sprite en medio cuerpo (cabeza, cara y
+    hombros), con los ojos dibujados sobre el flequillo para que la cara se
+    vea a cualquier tamaño.
     Si el modelo no se puede mallar, se cae a un maniquí por piezas construido
     desde el esqueleto. Se recuerda en la configuración y se autocarga al
     arrancar.

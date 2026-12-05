@@ -19,7 +19,7 @@ PUSH_MARGIN = 14.0
 class Pet:
     radius = 34.0
     mass = 1.2
-    vrm_radius = 46.0
+    vrm_radius = 64.0
 
     def __init__(self, world, pos, window_size):
         self.body = pymunk.Body(self.mass, pymunk.moment_for_circle(self.mass, 0, self.radius))
@@ -58,13 +58,13 @@ class Pet:
             except Exception:
                 overrides = None
             sprite, elapsed, tris = load_vrm_sprite(
-                path, size=184, local_overrides=overrides
+                path, size=288, local_overrides=overrides, bust=True
             )
             self.hires_sprite = sprite
             self.set_scale(self.vrm_radius)
             return elapsed, tris
         except Exception:
-            result = armature.load_vrm_mannequin(path, size=184)
+            result = armature.load_vrm_mannequin(path, size=288)
             if result is None:
                 raise
             sprite, elapsed, count = result
