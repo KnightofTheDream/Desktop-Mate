@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VRMA Converter</string>
+    <string name="title">Video a VRM Animation</string>
+    <string name="description">Selecciona un video con una persona de cuerpo completo visible. El proceso se hace en el dispositivo y genera un archivo .vrma.</string>
+    <string name="select_video">Seleccionar video</string>
+    <string name="select_output">Guardar como .vrma</string>
+    <string name="status_idle">Ningún video seleccionado</string>
+    <string name="status_converting">Detectando poses y generando animación…</string>
+    <string name="status_saved">Animación .vrma guardada</string>
+</resources>

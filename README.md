@@ -80,3 +80,10 @@ releases/             .exe compilado por CI
 6. **Ícono y empaquetado** — ícono `.ico`, y ejecutable con PyInstaller.
 7. **Comportamientos autónomos** — que camine solo, se aburra, o interactiones
    con bordes de pantalla reales (cruzar entre monitores).
+
+## Conversor de video a VRM Animation
+
+El módulo `android/` contiene una app Android que genera archivos `.vrma` a partir
+de videos locales usando detección de pose con ML Kit. Consulta
+[android/README.md](android/README.md) para compilar la APK, ejecutar las pruebas
+y conocer las limitaciones de la conversión.
