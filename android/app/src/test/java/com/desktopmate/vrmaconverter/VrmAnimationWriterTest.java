@@ -16,11 +16,7 @@ import static org.junit.Assert.assertTrue;
 public class VrmAnimationWriterTest {
     @Test
     public void writesGlbWithVrmAnimationExtension() throws Exception {
-        PoseSequence sequence = new PoseSequence(Arrays.asList(
-                frame(0.0f, 0.0f, 100.0f),
-                frame(1.0f, 10.0f, 80.0f)), 320, 240);
-
-        byte[] content = new VrmAnimationWriter().write(sequence);
+        byte[] content = new VrmAnimationWriter().write(sequence());
         ByteBuffer buffer = ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals(0x46546C67, buffer.getInt());
         assertEquals(2, buffer.getInt());
@@ -38,13 +34,30 @@ public class VrmAnimationWriterTest {
         assertEquals("1.0", extension.getString("specVersion"));
         assertEquals(22, extension.getJSONObject("humanoid")
                 .getJSONObject("humanBones").length());
-        assertEquals(14, gltf.getJSONArray("animations").getJSONObject(0)
+        assertEquals(15, gltf.getJSONArray("animations").getJSONObject(0)
                 .getJSONArray("channels").length());
+    }
+
+    @Test
+    public void writesAllViewAngles() throws Exception {
+        for (ViewAngle angle : ViewAngle.values()) {
+            byte[] content = new VrmAnimationWriter().write(sequence(), angle);
+            ByteBuffer buffer = ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN);
+            assertEquals(0x46546C67, buffer.getInt());
+            assertEquals(2, buffer.getInt());
+            assertEquals(content.length, buffer.getInt());
+        }
     }
 
     @Test(expected = IllegalArgumentException.class)
     public void rejectsSequenceWithLessThanTwoFrames() {
         new PoseSequence(Arrays.asList(frame(0.0f, 0.0f, 100.0f)), 320, 240);
+    }
+
+    private static PoseSequence sequence() {
+        return new PoseSequence(Arrays.asList(
+                frame(0.0f, 0.0f, 100.0f),
+                frame(1.0f, 10.0f, 80.0f)), 320, 240);
     }
 
     private static PoseFrame frame(float time, float shiftX, float leftElbowY) {

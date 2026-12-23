@@ -41,13 +41,16 @@ cd android
 ## Uso
 
 1. Instala `app-debug.apk` en un dispositivo compatible.
-2. Pulsa **Seleccionar video** y elige un video.
-3. Espera a que el modelo `model1.2.vrm` reproduzca la animación.
-4. Usa **Guardar .vrma** para elegir el archivo de destino o **Compartir .vrma** para enviarlo a otra app.
+2. Selecciona el ángulo: **Frente**, **Perfil →** o **De espaldas**.
+3. Pulsa **Seleccionar video** y elige un video.
+4. Observa el progreso por frames. Si la detección lleva 30 segundos sin avanzar, la app muestra un aviso para revisar el video.
+5. Espera a que el modelo `model1.2.vrm` reproduzca la animación.
+6. Usa **Guardar .vrma** para elegir el archivo de destino o **Compartir .vrma** para enviarlo a otra app.
 
 ## Limitaciones
 
 - La conversión es aproximada: parte de landmarks 2D y no recupera profundidad ni calibración de cámara.
+- **Perfil →** asume que la persona mira hacia la derecha; **De espaldas** invierte horizontalmente los landmarks.
 - Funciona mejor con persona de cuerpo completo visible, buena iluminación y poco solapamiento.
 - Se hace un muestreo a 15 FPS y se limita a 900 frames por conversión.
 - El video se procesa en el dispositivo; no se sube a ningún servidor.

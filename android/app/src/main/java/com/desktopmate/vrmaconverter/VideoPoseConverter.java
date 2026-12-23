@@ -21,12 +21,26 @@ import java.util.List;
 import java.util.Map;
 
 public final class VideoPoseConverter {
+    public enum Stage {
+        READING,
+        DETECTING,
+        GENERATING
+    }
+
+    public interface ProgressListener {
+        void onProgress(Stage stage, int current, int total);
+    }
+
     private static final int SAMPLE_FPS = 15;
     private static final int MAX_FRAMES = 900;
     private static final int MAX_IMAGE_DIMENSION = 640;
     private static final float MIN_LANDMARK_PROBABILITY = 0.25f;
 
     public PoseSequence convert(Context context, Uri videoUri) throws Exception {
+        return convert(context, videoUri, null);
+    }
+
+    public PoseSequence convert(Context context, Uri videoUri, ProgressListener listener) throws Exception {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         PoseDetector detector = PoseDetection.getClient(
                 new AccuratePoseDetectorOptions.Builder()
@@ -48,8 +62,10 @@ public final class VideoPoseConverter {
             List<PoseFrame> frames = new ArrayList<>();
             int imageWidth = 0;
             int imageHeight = 0;
+            notifyProgress(listener, Stage.READING, 0, frameCount);
 
             for (int index = 0; index < frameCount; index++) {
+                notifyProgress(listener, Stage.DETECTING, index + 1, frameCount);
                 long timeUs = Math.min(index * stepUs, durationUs - 1);
                 Bitmap bitmap = retriever.getFrameAtTime(
                         timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
@@ -86,10 +102,17 @@ public final class VideoPoseConverter {
                 throw new IllegalStateException(
                         "No se detectaron suficientes poses. Usa un video con la persona de cuerpo completo visible.");
             }
+            notifyProgress(listener, Stage.GENERATING, frames.size(), frames.size());
             return new PoseSequence(frames, imageWidth, imageHeight);
         } finally {
             detector.close();
             retriever.release();
+        }
+    }
+
+    private static void notifyProgress(ProgressListener listener, Stage stage, int current, int total) {
+        if (listener != null) {
+            listener.onProgress(stage, current, total);
         }
     }
 

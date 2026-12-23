@@ -7,8 +7,11 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class VrmAnimationWriter {
     private static final String EXTENSION_NAME = "VRMC_vrm_animation";
@@ -80,15 +83,27 @@ public final class VrmAnimationWriter {
     };
 
     public byte[] write(PoseSequence sequence) throws Exception {
-        List<PoseFrame> frames = sequence.getFrames();
+        return write(sequence, ViewAngle.FRONT);
+    }
+
+    public byte[] write(PoseSequence sequence, ViewAngle angle) throws Exception {
+        List<PoseFrame> frames = new ArrayList<>();
+        for (PoseFrame frame : sequence.getFrames()) {
+            frames.add(angle == ViewAngle.BACK
+                    ? mirrorFrame(frame, sequence.getImageWidth()) : frame);
+        }
         int frameCount = frames.size();
         float[] times = new float[frameCount];
         float[] translations = new float[frameCount * 3];
+        float[] hipsRotations = new float[frameCount * 4];
         float[][] rotations = new float[MOTION_SPECS.length][frameCount * 4];
 
         Point origin = null;
         float scale = 0.0f;
         float[] previousTranslation = {0.0f, 1.0f, 0.0f};
+        double halfYaw = Math.toRadians(yawDegrees(angle)) / 2.0;
+        float yawY = (float) Math.sin(halfYaw);
+        float yawW = (float) Math.cos(halfYaw);
 
         for (int frameIndex = 0; frameIndex < frameCount; frameIndex++) {
             PoseFrame frame = frames.get(frameIndex);
@@ -100,15 +115,26 @@ public final class VrmAnimationWriter {
             }
             float[] translation = previousTranslation.clone();
             if (origin != null && hipCenter != null && scale > 0.0f) {
-                translation[0] += (hipCenter.x - origin.x) / scale;
-                translation[1] += (origin.y - hipCenter.y) / scale;
+                float dx = (hipCenter.x - origin.x) / scale;
+                float dy = (origin.y - hipCenter.y) / scale;
+                if (angle == ViewAngle.PROFILE) {
+                    translation[1] += dy;
+                    translation[2] += dx;
+                } else {
+                    translation[0] += dx;
+                    translation[1] += dy;
+                }
                 previousTranslation = translation.clone();
             }
             translations[frameIndex * 3] = translation[0];
             translations[frameIndex * 3 + 1] = translation[1];
             translations[frameIndex * 3 + 2] = translation[2];
+            hipsRotations[frameIndex * 4] = 0.0f;
+            hipsRotations[frameIndex * 4 + 1] = yawY;
+            hipsRotations[frameIndex * 4 + 2] = 0.0f;
+            hipsRotations[frameIndex * 4 + 3] = yawW;
 
-            float[] globalDeltas = computeGlobalDeltas(frame);
+            float[] globalDeltas = computeGlobalDeltas(frame, angle);
             for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
                 MotionSpec spec = MOTION_SPECS[motionIndex];
                 float parentDelta = spec.parentMotion >= 0
@@ -116,9 +142,15 @@ public final class VrmAnimationWriter {
                 float localDelta = normalizeAngle(globalDeltas[motionIndex] - parentDelta);
                 double halfAngle = Math.toRadians(localDelta) / 2.0;
                 int offset = frameIndex * 4;
-                rotations[motionIndex][offset] = 0.0f;
-                rotations[motionIndex][offset + 1] = 0.0f;
-                rotations[motionIndex][offset + 2] = (float) Math.sin(halfAngle);
+                if (angle == ViewAngle.PROFILE) {
+                    rotations[motionIndex][offset] = (float) Math.sin(halfAngle);
+                    rotations[motionIndex][offset + 1] = 0.0f;
+                    rotations[motionIndex][offset + 2] = 0.0f;
+                } else {
+                    rotations[motionIndex][offset] = 0.0f;
+                    rotations[motionIndex][offset + 1] = 0.0f;
+                    rotations[motionIndex][offset + 2] = (float) Math.sin(halfAngle);
+                }
                 rotations[motionIndex][offset + 3] = (float) Math.cos(halfAngle);
             }
         }
@@ -126,6 +158,7 @@ public final class VrmAnimationWriter {
         ByteArrayOutputStream binary = new ByteArrayOutputStream();
         BufferRegion timesRegion = writeRegion(binary, times);
         BufferRegion translationsRegion = writeRegion(binary, translations);
+        BufferRegion hipsRotationsRegion = writeRegion(binary, hipsRotations);
         BufferRegion[] rotationRegions = new BufferRegion[MOTION_SPECS.length];
         for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
             rotationRegions[motionIndex] = writeRegion(binary, rotations[motionIndex]);
@@ -137,6 +170,8 @@ public final class VrmAnimationWriter {
                 "SCALAR", times[0], times[frameCount - 1]);
         int translationAccessor = addAccessor(bufferViews, accessors, translationsRegion,
                 frameCount, "VEC3", null, null);
+        int hipsRotationAccessor = addAccessor(bufferViews, accessors, hipsRotationsRegion,
+                frameCount, "VEC4", null, null);
         int[] rotationAccessors = new int[MOTION_SPECS.length];
         for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
             rotationAccessors[motionIndex] = addAccessor(bufferViews, accessors,
@@ -156,7 +191,7 @@ public final class VrmAnimationWriter {
         gltf.put("bufferViews", bufferViews);
         gltf.put("accessors", accessors);
         gltf.put("animations", new JSONArray().put(createAnimation(
-                timesAccessor, translationAccessor, rotationAccessors)));
+                timesAccessor, translationAccessor, hipsRotationAccessor, rotationAccessors)));
 
         JSONObject humanBones = new JSONObject();
         for (int nodeIndex = 0; nodeIndex < BONE_NAMES.length; nodeIndex++) {
@@ -172,7 +207,8 @@ public final class VrmAnimationWriter {
     }
 
     private static JSONObject createAnimation(int timesAccessor, int translationAccessor,
-                                               int[] rotationAccessors) throws Exception {
+                                               int hipsRotationAccessor, int[] rotationAccessors)
+            throws Exception {
         JSONArray samplers = new JSONArray();
         JSONArray channels = new JSONArray();
         int samplerIndex = 0;
@@ -183,6 +219,13 @@ public final class VrmAnimationWriter {
         channels.put(new JSONObject()
                 .put("sampler", samplerIndex++)
                 .put("target", new JSONObject().put("node", 0).put("path", "translation")));
+        samplers.put(new JSONObject()
+                .put("input", timesAccessor)
+                .put("output", hipsRotationAccessor)
+                .put("interpolation", "LINEAR"));
+        channels.put(new JSONObject()
+                .put("sampler", samplerIndex++)
+                .put("target", new JSONObject().put("node", 0).put("path", "rotation")));
         for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
             samplers.put(new JSONObject()
                     .put("input", timesAccessor)
@@ -220,15 +263,23 @@ public final class VrmAnimationWriter {
         return nodes;
     }
 
-    private static float[] computeGlobalDeltas(PoseFrame frame) {
+    private static float[] computeGlobalDeltas(PoseFrame frame, ViewAngle angle) {
         float[] result = new float[MOTION_SPECS.length];
         for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
             MotionSpec spec = MOTION_SPECS[motionIndex];
             Point start = point(frame, spec.startA, spec.startB);
             Point end = point(frame, spec.endA, spec.endB);
             if (start != null && end != null && distance(start, end) > 0.001f) {
-                double angle = Math.toDegrees(Math.atan2(-(end.y - start.y), end.x - start.x));
-                result[motionIndex] = normalizeAngle((float) angle - spec.restAngle);
+                double angleDegrees;
+                float restAngle;
+                if (angle == ViewAngle.PROFILE) {
+                    angleDegrees = Math.toDegrees(Math.atan2(end.y - start.y, end.x - start.x));
+                    restAngle = profileRestAngle(spec);
+                } else {
+                    angleDegrees = Math.toDegrees(Math.atan2(-(end.y - start.y), end.x - start.x));
+                    restAngle = spec.restAngle;
+                }
+                result[motionIndex] = normalizeAngle((float) angleDegrees - restAngle);
             } else if (spec.parentMotion >= 0) {
                 result[motionIndex] = result[spec.parentMotion];
             } else {
@@ -236,6 +287,37 @@ public final class VrmAnimationWriter {
             }
         }
         return result;
+    }
+
+    private static float profileRestAngle(MotionSpec spec) {
+        if (spec.node == 1 || spec.node == 4 || spec.node == 5) {
+            return -90.0f;
+        }
+        return 90.0f;
+    }
+
+    private static float yawDegrees(ViewAngle angle) {
+        switch (angle) {
+            case PROFILE:
+                return 90.0f;
+            case BACK:
+                return 180.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    private static PoseFrame mirrorFrame(PoseFrame frame, int imageWidth) {
+        Map<Integer, Landmark> mirrored = new HashMap<>();
+        for (Map.Entry<Integer, Landmark> entry : frame.getLandmarks().entrySet()) {
+            Landmark landmark = entry.getValue();
+            mirrored.put(entry.getKey(), new Landmark(
+                    landmark.getType(),
+                    imageWidth - landmark.getX(),
+                    landmark.getY(),
+                    landmark.getProbability()));
+        }
+        return new PoseFrame(frame.getTimeSeconds(), mirrored);
     }
 
     private static float computeScale(PoseSequence sequence, PoseFrame frame) {

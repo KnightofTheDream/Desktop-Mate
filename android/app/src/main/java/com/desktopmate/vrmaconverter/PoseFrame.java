@@ -21,6 +21,10 @@ public final class PoseFrame {
         return landmarks.get(type);
     }
 
+    public Map<Integer, Landmark> getLandmarks() {
+        return landmarks;
+    }
+
     public int landmarkCount() {
         return landmarks.size();
     }

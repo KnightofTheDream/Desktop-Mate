@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.JavascriptInterface;
@@ -13,6 +15,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.ProgressBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.core.content.FileProvider;
@@ -28,17 +31,36 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_VIDEO = 1001;
     private static final int REQUEST_OUTPUT = 1002;
     private static final String ASSET_BASE_URL = "https://appassets.androidplatform.net/assets/viewer/index.html";
+    private static final long STUCK_TIMEOUT_MS = 30_000;
+    private static final long WATCHDOG_INTERVAL_MS = 5_000;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private Button selectButton;
     private Button saveButton;
     private Button shareButton;
     private ProgressBar progressBar;
     private TextView statusText;
+    private Spinner angleSpinner;
     private WebView viewer;
     private WebViewAssetLoader assetLoader;
     private Uri selectedVideo;
     private volatile byte[] currentVrma;
+    private volatile long lastProgressAt;
+    private volatile boolean conversionRunning;
+
+    private final Runnable stuckWatcher = new Runnable() {
+        @Override
+        public void run() {
+            if (!conversionRunning) {
+                return;
+            }
+            if (System.currentTimeMillis() - lastProgressAt >= STUCK_TIMEOUT_MS) {
+                statusText.setText(R.string.status_stuck);
+            }
+            handler.postDelayed(this, WATCHDOG_INTERVAL_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +71,7 @@ public final class MainActivity extends Activity {
         shareButton = findViewById(R.id.shareButton);
         progressBar = findViewById(R.id.progressBar);
         statusText = findViewById(R.id.statusText);
+        angleSpinner = findViewById(R.id.angleSpinner);
         viewer = findViewById(R.id.viewer);
         selectButton.setOnClickListener(view -> openVideo());
         saveButton.setOnClickListener(view -> openOutput());
@@ -113,26 +136,55 @@ public final class MainActivity extends Activity {
         if (selectedVideo == null) {
             return;
         }
+        ViewAngle angle = ViewAngle.fromIndex(angleSpinner.getSelectedItemPosition());
         currentVrma = null;
         viewer.setVisibility(View.GONE);
         saveButton.setVisibility(View.GONE);
         shareButton.setVisibility(View.GONE);
         setBusy(true);
-        statusText.setText(R.string.status_converting);
+        conversionRunning = true;
+        lastProgressAt = System.currentTimeMillis();
+        handler.postDelayed(stuckWatcher, WATCHDOG_INTERVAL_MS);
+        statusText.setText(R.string.status_reading);
         executor.execute(() -> {
             try {
-                PoseSequence sequence = new VideoPoseConverter().convert(this, selectedVideo);
-                currentVrma = new VrmAnimationWriter().write(sequence);
+                PoseSequence sequence = new VideoPoseConverter().convert(
+                        this, selectedVideo, this::onConversionProgress);
+                currentVrma = new VrmAnimationWriter().write(sequence, angle);
+                conversionRunning = false;
+                handler.removeCallbacks(stuckWatcher);
                 runOnUiThread(() -> {
                     setBusy(false);
                     showViewer();
                     statusText.setText(R.string.status_ready);
                 });
             } catch (Exception exception) {
+                conversionRunning = false;
+                handler.removeCallbacks(stuckWatcher);
                 runOnUiThread(() -> {
                     setBusy(false);
                     showError(exception);
                 });
+            }
+        });
+    }
+
+    private void onConversionProgress(VideoPoseConverter.Stage stage, int current, int total) {
+        lastProgressAt = System.currentTimeMillis();
+        runOnUiThread(() -> {
+            if (!conversionRunning) {
+                return;
+            }
+            switch (stage) {
+                case READING:
+                    statusText.setText(R.string.status_reading);
+                    break;
+                case DETECTING:
+                    statusText.setText(getString(R.string.status_detecting, current, total));
+                    break;
+                case GENERATING:
+                    statusText.setText(R.string.status_generating);
+                    break;
             }
         });
     }
@@ -189,11 +241,14 @@ public final class MainActivity extends Activity {
         selectButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
         shareButton.setEnabled(!busy);
+        angleSpinner.setEnabled(!busy);
         progressBar.setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 
     @Override
     protected void onDestroy() {
+        conversionRunning = false;
+        handler.removeCallbacks(stuckWatcher);
         executor.shutdownNow();
         if (viewer != null) {
             viewer.destroy();
