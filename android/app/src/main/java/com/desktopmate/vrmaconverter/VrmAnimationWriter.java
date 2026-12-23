@@ -15,6 +15,8 @@ import java.util.Map;
 
 public final class VrmAnimationWriter {
     private static final String EXTENSION_NAME = "VRMC_vrm_animation";
+    private static final float[] IDENTITY_QUATERNION = {0.0f, 0.0f, 0.0f, 1.0f};
+    private static final float[] FACE_FRONT = {0.0f, 0.0f, 1.0f};
 
     private static final String[] BONE_NAMES = {
             "hips", "spine", "chest", "upperChest", "neck", "head",
@@ -61,17 +63,17 @@ public final class VrmAnimationWriter {
             new MotionSpec(5, 1, PoseTypes.LEFT_EAR, PoseTypes.RIGHT_EAR,
                     PoseTypes.NOSE, -1, 90.0f),
             new MotionSpec(7, 0, PoseTypes.LEFT_SHOULDER, -1,
-                    PoseTypes.LEFT_ELBOW, -1, 0.0f),
+                    PoseTypes.LEFT_ELBOW, -1, -90.0f),
             new MotionSpec(8, 3, PoseTypes.LEFT_ELBOW, -1,
-                    PoseTypes.LEFT_WRIST, -1, 0.0f),
+                    PoseTypes.LEFT_WRIST, -1, -90.0f),
             new MotionSpec(9, 4, PoseTypes.LEFT_WRIST, -1,
-                    PoseTypes.LEFT_INDEX, -1, 0.0f),
+                    PoseTypes.LEFT_INDEX, -1, -90.0f),
             new MotionSpec(11, 0, PoseTypes.RIGHT_SHOULDER, -1,
-                    PoseTypes.RIGHT_ELBOW, -1, 180.0f),
+                    PoseTypes.RIGHT_ELBOW, -1, -90.0f),
             new MotionSpec(12, 6, PoseTypes.RIGHT_ELBOW, -1,
-                    PoseTypes.RIGHT_WRIST, -1, 180.0f),
+                    PoseTypes.RIGHT_WRIST, -1, -90.0f),
             new MotionSpec(13, 7, PoseTypes.RIGHT_WRIST, -1,
-                    PoseTypes.RIGHT_INDEX, -1, 180.0f),
+                    PoseTypes.RIGHT_INDEX, -1, -90.0f),
             new MotionSpec(14, -1, PoseTypes.LEFT_HIP, -1,
                     PoseTypes.LEFT_KNEE, -1, -90.0f),
             new MotionSpec(15, 9, PoseTypes.LEFT_KNEE, -1,
@@ -134,24 +136,30 @@ public final class VrmAnimationWriter {
             hipsRotations[frameIndex * 4 + 2] = 0.0f;
             hipsRotations[frameIndex * 4 + 3] = yawW;
 
-            float[] globalDeltas = computeGlobalDeltas(frame, angle);
+            DeltaResult deltas = computeGlobalDeltas(frame, angle);
             for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
                 MotionSpec spec = MOTION_SPECS[motionIndex];
-                float parentDelta = spec.parentMotion >= 0
-                        ? globalDeltas[spec.parentMotion] : 0.0f;
-                float localDelta = normalizeAngle(globalDeltas[motionIndex] - parentDelta);
-                double halfAngle = Math.toRadians(localDelta) / 2.0;
                 int offset = frameIndex * 4;
-                if (angle == ViewAngle.PROFILE) {
-                    rotations[motionIndex][offset] = (float) Math.sin(halfAngle);
-                    rotations[motionIndex][offset + 1] = 0.0f;
-                    rotations[motionIndex][offset + 2] = 0.0f;
+                float[] quaternion;
+                if (spec.node == 5) {
+                    quaternion = headRotation(frame, angle);
+                } else if (spec.node == 4) {
+                    quaternion = IDENTITY_QUATERNION;
                 } else {
-                    rotations[motionIndex][offset] = 0.0f;
-                    rotations[motionIndex][offset + 1] = 0.0f;
-                    rotations[motionIndex][offset + 2] = (float) Math.sin(halfAngle);
+                    boolean parentValid = spec.parentMotion < 0 || deltas.valid[spec.parentMotion];
+                    float parentDelta = spec.parentMotion >= 0
+                            ? deltas.global[spec.parentMotion] : 0.0f;
+                    float localDelta = parentValid
+                            ? normalizeAngle(deltas.global[motionIndex] - parentDelta) : 0.0f;
+                    float[] delta = angle == ViewAngle.PROFILE
+                            ? quaternionX(localDelta) : quaternionZ(localDelta);
+                    quaternion = spec.node == 7 || spec.node == 11
+                            ? quaternionMultiply(delta, baseRotation(spec.node)) : delta;
                 }
-                rotations[motionIndex][offset + 3] = (float) Math.cos(halfAngle);
+                rotations[motionIndex][offset] = quaternion[0];
+                rotations[motionIndex][offset + 1] = quaternion[1];
+                rotations[motionIndex][offset + 2] = quaternion[2];
+                rotations[motionIndex][offset + 3] = quaternion[3];
             }
         }
 
@@ -263,13 +271,17 @@ public final class VrmAnimationWriter {
         return nodes;
     }
 
-    private static float[] computeGlobalDeltas(PoseFrame frame, ViewAngle angle) {
-        float[] result = new float[MOTION_SPECS.length];
+    private static DeltaResult computeGlobalDeltas(PoseFrame frame, ViewAngle angle) {
+        DeltaResult result = new DeltaResult(MOTION_SPECS.length);
         for (int motionIndex = 0; motionIndex < MOTION_SPECS.length; motionIndex++) {
             MotionSpec spec = MOTION_SPECS[motionIndex];
             Point start = point(frame, spec.startA, spec.startB);
             Point end = point(frame, spec.endA, spec.endB);
-            if (start != null && end != null && distance(start, end) > 0.001f) {
+            boolean valid = start != null && end != null && distance(start, end) > 0.001f;
+            if (spec.parentMotion >= 0 && !result.valid[spec.parentMotion]) {
+                valid = false;
+            }
+            if (valid) {
                 double angleDegrees;
                 float restAngle;
                 if (angle == ViewAngle.PROFILE) {
@@ -279,11 +291,12 @@ public final class VrmAnimationWriter {
                     angleDegrees = Math.toDegrees(Math.atan2(-(end.y - start.y), end.x - start.x));
                     restAngle = spec.restAngle;
                 }
-                result[motionIndex] = normalizeAngle((float) angleDegrees - restAngle);
-            } else if (spec.parentMotion >= 0) {
-                result[motionIndex] = result[spec.parentMotion];
+                result.global[motionIndex] = normalizeAngle((float) angleDegrees - restAngle);
+                result.valid[motionIndex] = true;
             } else {
-                result[motionIndex] = 0.0f;
+                result.global[motionIndex] = spec.parentMotion >= 0
+                        ? result.global[spec.parentMotion] : 0.0f;
+                result.valid[motionIndex] = false;
             }
         }
         return result;
@@ -294,6 +307,123 @@ public final class VrmAnimationWriter {
             return -90.0f;
         }
         return 90.0f;
+    }
+
+    private static float[] headRotation(PoseFrame frame, ViewAngle angle) {
+        Point ears = point(frame, PoseTypes.LEFT_EAR, PoseTypes.RIGHT_EAR);
+        Point nose = point(frame, PoseTypes.NOSE, -1);
+        if (ears == null || nose == null) {
+            return IDENTITY_QUATERNION;
+        }
+        float dx = nose.x - ears.x;
+        float dy = nose.y - ears.y;
+        float[] target;
+        if (angle == ViewAngle.PROFILE) {
+            target = new float[]{0.0f, -dy, dx};
+        } else {
+            Point leftEar = point(frame, PoseTypes.LEFT_EAR, -1);
+            Point rightEar = point(frame, PoseTypes.RIGHT_EAR, -1);
+            float faceWidth = leftEar != null && rightEar != null
+                    ? distance(leftEar, rightEar) : 40.0f;
+            if (faceWidth < 1.0f) {
+                faceWidth = 40.0f;
+            }
+            target = new float[]{dx, -dy, faceWidth};
+        }
+        return quaternionFromTo(FACE_FRONT, target);
+    }
+
+    private static float[] baseRotation(int node) {
+        if (node == 7) {
+            return quaternionZ(-90.0f);
+        }
+        if (node == 11) {
+            return quaternionZ(90.0f);
+        }
+        return IDENTITY_QUATERNION;
+    }
+
+    private static float[] quaternionX(float degrees) {
+        double half = Math.toRadians(degrees) / 2.0;
+        return new float[]{(float) Math.sin(half), 0.0f, 0.0f, (float) Math.cos(half)};
+    }
+
+    private static float[] quaternionZ(float degrees) {
+        double half = Math.toRadians(degrees) / 2.0;
+        return new float[]{0.0f, 0.0f, (float) Math.sin(half), (float) Math.cos(half)};
+    }
+
+    private static float[] quaternionFromTo(float[] from, float[] to) {
+        float fromLength = length(from);
+        float toLength = length(to);
+        if (fromLength < 0.0001f || toLength < 0.0001f) {
+            return IDENTITY_QUATERNION;
+        }
+        float[] a = normalize(from, fromLength);
+        float[] b = normalize(to, toLength);
+        float dot = dot(a, b);
+        if (dot < -0.999999f) {
+            float[] axis = Math.abs(a[0]) < 0.9f
+                    ? cross(a, new float[]{1.0f, 0.0f, 0.0f})
+                    : cross(a, new float[]{0.0f, 1.0f, 0.0f});
+            return normalizeQuaternion(new float[]{axis[0], axis[1], axis[2], 0.0f});
+        }
+        float[] cross = cross(a, b);
+        return normalizeQuaternion(new float[]{cross[0], cross[1], cross[2], 1.0f + dot});
+    }
+
+    private static float[] quaternionMultiply(float[] a, float[] b) {
+        float ax = a[0];
+        float ay = a[1];
+        float az = a[2];
+        float aw = a[3];
+        float bx = b[0];
+        float by = b[1];
+        float bz = b[2];
+        float bw = b[3];
+        return normalizeQuaternion(new float[]{
+                aw * bx + ax * bw + ay * bz - az * by,
+                aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw,
+                aw * bw - ax * bx - ay * by - az * bz
+        });
+    }
+
+    private static float[] normalizeQuaternion(float[] quaternion) {
+        float length = (float) Math.sqrt(dot4(quaternion, quaternion));
+        if (length < 0.0001f) {
+            return IDENTITY_QUATERNION;
+        }
+        return new float[]{
+                quaternion[0] / length,
+                quaternion[1] / length,
+                quaternion[2] / length,
+                quaternion[3] / length
+        };
+    }
+
+    private static float[] normalize(float[] vector, float length) {
+        return new float[]{vector[0] / length, vector[1] / length, vector[2] / length};
+    }
+
+    private static float length(float[] vector) {
+        return (float) Math.sqrt(dot(vector, vector));
+    }
+
+    private static float dot(float[] a, float[] b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    private static float dot4(float[] a, float[] b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    }
+
+    private static float[] cross(float[] a, float[] b) {
+        return new float[]{
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+        };
     }
 
     private static float yawDegrees(ViewAngle angle) {
@@ -449,6 +579,16 @@ public final class VrmAnimationWriter {
             this.endA = endA;
             this.endB = endB;
             this.restAngle = restAngle;
+        }
+    }
+
+    private static final class DeltaResult {
+        private final float[] global;
+        private final boolean[] valid;
+
+        private DeltaResult(int size) {
+            global = new float[size];
+            valid = new boolean[size];
         }
     }
 
