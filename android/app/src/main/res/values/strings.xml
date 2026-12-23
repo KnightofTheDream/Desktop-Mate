@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VRMA Converter</string>
+    <string name="title">Video a VRM Animation</string>
+    <string name="description">Selecciona el ángulo y un video con persona de cuerpo completo visible. El proceso se hace en el dispositivo.</string>
+    <string name="angle_label">Ángulo de la persona</string>
+    <string name="select_video">Seleccionar video</string>
+    <string name="status_idle">Ningún video seleccionado</string>
+    <string name="status_reading">Leyendo video…</string>
+    <string name="status_detecting">Detectando poses… %1$d/%2$d</string>
+    <string name="status_converting">Detectando poses y generando animación…</string>
+    <string name="status_generating">Generando archivo .vrma…</string>
+    <string name="status_stuck">La detección parece atascada. Prueba con un video más corto, MP4 H.264 y buena iluminación.</string>
+    <string name="status_ready">Animación lista. Gira el modelo con los dedos.</string>
+    <string name="status_saved">Animación .vrma guardada</string>
+    <string name="save_vrma">Guardar .vrma</string>
+    <string name="share_vrma">Compartir .vrma</string>
+</resources>

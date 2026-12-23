@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+def generatedVrmAssets = layout.buildDirectory.dir('generated/vrm-assets')
+
+android {
+    namespace 'com.desktopmate.vrmaconverter'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'com.desktopmate.vrmaconverter'
+        minSdk 23
+        targetSdk 35
+        versionCode 5
+        versionName '1.4'
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir generatedVrmAssets
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('copyVrmModel', Copy) {
+    from new File(rootProject.projectDir.parentFile, 'model1.2.vrm')
+    into layout.buildDirectory.dir('generated/vrm-assets/viewer')
+}
+
+tasks.named('preBuild') {
+    dependsOn 'copyVrmModel'
+}
+
+configurations.all {
+    resolutionStrategy {
+        force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+        force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.mlkit:pose-detection-accurate:18.0.0-beta5'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
